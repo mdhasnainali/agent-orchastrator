@@ -123,7 +123,11 @@ func openTUI() error {
 	if err != nil {
 		return err
 	}
-	_, err = tea.NewProgram(tui.NewLive(tui.Live{R: r, Self: self})).Run()
+	p := tea.NewProgram(tui.NewLive(tui.Live{R: r, Self: self}))
+	if stop, err := tui.WatchDir(r.Cfg.TasksDir, p.Send); err == nil { // reload at once when a task file changes
+		defer stop()
+	}
+	_, err = p.Run()
 	return err
 }
 
