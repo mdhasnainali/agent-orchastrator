@@ -1,6 +1,7 @@
 package tui
 
 import (
+	tea "charm.land/bubbletea/v2"
 	"testing"
 	"time"
 
@@ -44,5 +45,28 @@ func TestBuild(t *testing.T) {
 	}
 	if h := snap.Tasks[2]; !h.Hand || !h.Sessions[0].Hand {
 		t.Errorf("hand session not marked: %+v", h)
+	}
+}
+
+// The live app must render real data at every size, and an empty live app must not panic.
+func TestLiveRenders(t *testing.T) {
+	now := time.Now()
+	tasks := []task.Task{{ID: "T1", Title: "Fix", Enabled: true, Schedule: "30 7 * * *", Prompt: "p"}}
+	runs := []task.Run{{Run: 1, At: now.Add(-time.Hour).Format(time.RFC3339), SessionID: "s1", ShortID: "s1"}}
+	agents := []claudecli.Session{{ID: "s1", SessionID: "s1", State: "blocked"}, {ID: "h", SessionID: "h2", Name: "hand", Kind: "interactive", Status: "idle", StartedAt: now.UnixMilli()}}
+	snap := Build(tasks, func(string) []task.Run { return runs }, agents, now)
+	for _, sz := range sizes {
+		for _, keys := range [][]string{nil, {"w"}, {"2"}, {"2", "tab"}, {"x"}, {"j", "j"}} {
+			a := NewLive(Live{})
+			a.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+			a.Update(loadedMsg{snap: snap})
+			press(a, keys...)
+			a.render()
+		}
+		e := NewLive(Live{})
+		e.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		e.Update(loadedMsg{})
+		press(e, "2", "w", "x", "enter")
+		e.render()
 	}
 }

@@ -128,20 +128,26 @@ func (a *App) mainKey(m tea.KeyPressMsg) tea.Cmd {
 		a.goTab(a.tab - 1)
 	case is("next"):
 		a.goTab(a.tab + 1)
-	case is("banner"):
+	case is("banner") && a.live == nil:
 		a.banner = (a.banner + 1) % 3
 	case is("back"):
 		switch {
 		case a.mode == mDetail:
 			a.mode, a.sessFoc = mMain, false
+		case a.fail != "":
+			a.fail = ""
 		case a.filter != "":
 			a.filter = ""
 		case a.banner != 0:
+			a.dismissed = a.dismissed || a.banner == 1
 			a.banner = 0
 		}
 	}
 	if a.tab > 1 {
 		return nil
+	}
+	if is("new") && a.live != nil {
+		return a.openForm("task", "new")
 	}
 	if is("new") {
 		a.mode, a.formStep, a.formCur = mForm, 0, 0
@@ -156,6 +162,11 @@ func (a *App) mainKey(m tea.KeyPressMsg) tea.Cmd {
 func (a *App) listKey(m tea.KeyPressMsg) tea.Cmd {
 	is := func(id string) bool { return a.is(m, id) }
 	t, s, ok := a.current()
+	if a.live != nil {
+		if cmd, handled := a.liveKey(m, t, s, ok); handled {
+			return cmd
+		}
+	}
 	switch {
 	case is("up"):
 		a.move(-1)
@@ -192,7 +203,7 @@ func (a *App) listKey(m tea.KeyPressMsg) tea.Cmd {
 	case is("watch") && ok:
 		a.mode, a.watchT, a.watchS, a.follow, a.scroll = mWatch, t, s, true, 0
 	case is("stop") && ok:
-		if st := a.tasks[t].Sessions[s].State; st == ui.Working || st == ui.Needs {
+		if sess := a.tasks[t].Sessions[s]; (sess.State == ui.Working || sess.State == ui.Needs) && (a.live == nil || sess.ID != "") {
 			a.overlay, a.yes = oConfirm, false
 		}
 	}
@@ -210,6 +221,9 @@ func (a *App) watchKey(m tea.KeyPressMsg) tea.Cmd {
 	case a.is(m, "down"):
 		a.scroll++
 	case a.is(m, "enter"):
+		if a.live != nil {
+			return a.attach(a.watchT, a.watchS)
+		}
 		s := a.tasks[a.watchT].Sessions[a.watchS]
 		return a.setToast(fmt.Sprintf("Demo: would attach to %s r%d", a.tasks[a.watchT].ID, s.Run))
 	case a.is(m, "quit"):
@@ -226,6 +240,9 @@ func (a *App) confirmKey(m tea.KeyPressMsg) tea.Cmd {
 		a.overlay = oNone
 	case "enter", "y":
 		a.overlay = oNone
+		if (a.yes || s == "y") && a.live != nil {
+			return a.stop()
+		}
 		if a.yes || s == "y" {
 			t, _, _ := a.current()
 			return a.setToast("Stopped " + a.tasks[t].ID)

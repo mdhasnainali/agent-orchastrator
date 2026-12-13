@@ -132,11 +132,11 @@ func (a *App) preview(iw, h int) (string, []string) {
 		return t.ID + " · next run", lines
 	}
 	s := t.Sessions[r.Sess]
-	return "Watching " + t.ID + " · live output", a.sessionHead(t, s, iw, h)
+	return "Watching " + t.ID + " · live output", a.sessionHead(t, s, iw, h, true)
 }
 
 // sessionHead is the status line, the settings line, a rule and the tail of the log.
-func (a *App) sessionHead(t Task, s Sess, iw, h int) []string {
+func (a *App) sessionHead(t Task, s Sess, iw, h int, withLog bool) []string {
 	sym, word, c := a.p.Badge(s.State)
 	if s.State == ui.Working {
 		sym = ui.Spinner(a.frame, a.still)
@@ -146,8 +146,11 @@ func (a *App) sessionHead(t Task, s Sess, iw, h int) []string {
 		head += a.p.Muted(" · " + s.Why)
 	}
 	lines := []string{head, a.p.Muted(t.Model + " · " + t.Effort + " · " + t.Project), a.p.Muted(strings.Repeat("─", iw))}
+	if !withLog {
+		return lines
+	}
 	var log []string
-	for _, l := range s.Log {
+	for _, l := range a.logOf(s) {
 		log = append(log, strings.Split(ansi.Wrap(l, iw, ""), "\n")...)
 	}
 	room := h - len(lines) - 2

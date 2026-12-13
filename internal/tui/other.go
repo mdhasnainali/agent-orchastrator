@@ -19,9 +19,9 @@ func (a *App) watchView(h int) string {
 		follow = "follow on"
 	}
 	title := fmt.Sprintf("Watching %s · %s · run %d · %s", t.ID, t.Title, s.Run, follow)
-	head := a.sessionHead(Task{Model: t.Model, Effort: t.Effort, Project: t.Project}, Sess{State: s.State, Why: s.Why}, iw, h)
+	head := a.sessionHead(Task{Model: t.Model, Effort: t.Effort, Project: t.Project}, Sess{State: s.State, Why: s.Why}, iw, h, false)
 	var log []string
-	for _, l := range s.Log {
+	for _, l := range a.logOf(s) {
 		log = append(log, strings.Split(ansi.Wrap(l, iw, ""), "\n")...)
 	}
 	room := max(h-2-len(head), 1)

@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"orch/internal/task"
 	"orch/internal/tui/keys"
 	"orch/internal/tui/theme"
 	"orch/internal/tui/ui"
@@ -76,6 +77,15 @@ type App struct {
 	formVals  [4][]int
 	still     bool
 	quit      bool
+	live      *Live
+	src       []task.Task
+	logs      map[string][]string
+	prevState map[string]ui.State
+	loaded    bool
+	fail      string
+	errText   string
+	nextRun   string
+	dismissed bool
 	watchT    int
 	watchS    int
 }
@@ -91,7 +101,11 @@ func New(empty bool) *App {
 }
 
 func (a *App) Init() tea.Cmd {
-	return tea.Batch(a.startSpin(), tea.Tick(time.Second, func(time.Time) tea.Msg { return themeMsg{} }))
+	cmds := []tea.Cmd{a.startSpin(), tea.Tick(time.Second, func(time.Time) tea.Msg { return themeMsg{} })}
+	if a.live != nil {
+		cmds = append(cmds, a.load(), a.pollTick())
+	}
+	return tea.Batch(cmds...)
 }
 
 func (a *App) startSpin() tea.Cmd {
@@ -138,6 +152,25 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.p.T = theme.Load()
 		}
 		return a, tea.Tick(time.Second, func(time.Time) tea.Msg { return themeMsg{} })
+	case loadedMsg:
+		a.apply(m)
+		return a, tea.Batch(a.fetchLog(), a.startSpin())
+	case pollMsg:
+		return a, tea.Batch(a.load(), a.pollTick())
+	case logMsg:
+		a.logs[m.id] = m.lines
+	case actionMsg:
+		if m.err != nil {
+			a.fail = m.err.Error()
+		} else if m.toast != "" {
+			return a, tea.Batch(a.setToast(m.toast), a.load())
+		}
+		return a, a.load()
+	case reloadMsg:
+		if m.err != nil {
+			a.fail = m.err.Error()
+		}
+		return a, a.load()
 	case toastMsg:
 		if m.id == a.toastID {
 			a.toast = ""
@@ -150,7 +183,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.quit {
 			return a, tea.Quit
 		}
-		return a, tea.Batch(cmd, a.startSpin())
+		return a, tea.Batch(cmd, a.startSpin(), a.fetchLog())
 	}
 	return a, nil
 }
@@ -226,8 +259,12 @@ func (a *App) bannerLines() []string {
 			a.p.Fg(a.p.T.Warn).Bold(true).Render(" ▲ Scheduler is not running. Scheduled tasks will not start."),
 			a.p.Muted("   Run  orch daemon install  to start it at login.   [esc] dismiss")}
 	case 2:
+		msg := " ✗ Cannot read Claude sessions: `claude agents --json` failed (exit 1)."
+		if a.live != nil {
+			msg = " ✗ Cannot read Claude sessions: " + strings.SplitN(a.errText, "\n", 2)[0]
+		}
 		return []string{
-			a.p.Fg(a.p.T.Danger).Bold(true).Render(" ✗ Cannot read Claude sessions: `claude agents --json` failed (exit 1)."),
+			a.p.Fg(a.p.T.Danger).Bold(true).Render(msg),
 			a.p.Muted("   Run  orch doctor  to check your Claude Code install.   [esc] dismiss")}
 	}
 	return nil
@@ -278,6 +315,9 @@ func (a *App) header() string {
 			dot = a.p.Fg(a.p.T.Warn).Render("▲")
 		}
 		right = a.p.Muted(strings.Join(parts, " · ")+" · "+word+" ") + dot + " "
+		if a.live != nil {
+			right = a.p.Muted(strings.Join(parts, " · ") + " ")
+		}
 	}
 	gap := max(a.w-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
 	return ui.Fit(left+strings.Repeat(" ", gap)+right, a.w)
@@ -321,7 +361,15 @@ func (a *App) footer() string {
 		line1 += strings.Repeat(" ", gap) + right
 	}
 	line2 := a.p.Muted(" Demo data · nothing here is real")
-	if a.toast != "" {
+	if a.live != nil {
+		line2 = ""
+		if a.nextRun != "" {
+			line2 = a.p.Muted(" Next run: " + a.nextRun)
+		}
+	}
+	if a.fail != "" {
+		line2 = " " + a.p.Fg(a.p.T.Danger).Bold(true).Render("✗ "+strings.SplitN(a.fail, "\n", 2)[0]+"  (esc hides)")
+	} else if a.toast != "" {
 		line2 = " " + a.p.Fg(a.p.T.OK).Render("✓ "+a.toast)
 	}
 	return ui.Fit(line1, a.w) + "\n" + ui.Fit(line2, a.w)
