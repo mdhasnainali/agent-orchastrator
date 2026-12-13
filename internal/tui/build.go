@@ -11,6 +11,7 @@ import (
 	"orch/internal/claudecli"
 	"orch/internal/task"
 	"orch/internal/tui/ui"
+	"orch/internal/vault"
 )
 
 // Snapshot is everything the screens need, built from real data.
@@ -20,6 +21,11 @@ type Snapshot struct {
 	Rows  []Row
 	Next  string // "T20 Morning brief in 14h", for the footer
 	Bad   []task.Broken
+
+	VaultOn bool
+	Cal     []CalEntry
+	Tracks  []vault.Track
+	Warn    []string
 }
 
 // sessionState maps Claude's state words to our states.
@@ -200,4 +206,46 @@ func Build(tasks []task.Task, runsOf func(id string) []task.Run, agents []claude
 
 func badgeWord(s ui.State) string {
 	return map[ui.State]string{ui.Needs: "waiting", ui.Working: "working", ui.Ready: "ready", ui.Failed: "failed", ui.Stopped: "stopped"}[s]
+}
+
+// CalEntry is one line of the calendar: a scheduled run or a dated vault task.
+type CalEntry struct {
+	At    time.Time
+	Text  string
+	Vault bool
+}
+
+// Calendar lists scheduled runs and dated vault tasks from `from` for `days` days.
+func Calendar(tasks []task.Task, items []vault.Item, from time.Time, days int) []CalEntry {
+	to := from.AddDate(0, 0, days)
+	var out []CalEntry
+	for _, t := range tasks {
+		if !t.Enabled {
+			continue
+		}
+		if t.At != "" {
+			if at, err := time.ParseInLocation("2006-01-02T15:04", t.At, from.Location()); err == nil && !at.Before(from) && at.Before(to) {
+				out = append(out, CalEntry{at, t.ID + " " + t.Title, false})
+			}
+		}
+		if t.Schedule == "" {
+			continue
+		}
+		tick := from.Add(-time.Second)
+		for n := 0; n < 200; n++ {
+			next, err := gronx.NextTickAfter(t.Schedule, tick, false)
+			if err != nil || !next.Before(to) {
+				break
+			}
+			out = append(out, CalEntry{next, t.ID + " " + t.Title, false})
+			tick = next
+		}
+	}
+	for _, it := range items {
+		if !it.Due.IsZero() && !it.Due.Before(from) && it.Due.Before(to) && !it.Done {
+			out = append(out, CalEntry{it.Due, it.Text, true})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	return out
 }

@@ -145,6 +145,9 @@ func (a *App) mainKey(m tea.KeyPressMsg) tea.Cmd {
 			a.banner = 0
 		}
 	}
+	if a.tab == 3 {
+		return a.learnKey(m)
+	}
 	if a.tab > 1 {
 		return nil
 	}

@@ -2,6 +2,7 @@ package tui
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"orch/internal/runner"
 	"orch/internal/task"
 	"orch/internal/tui/ui"
+	"orch/internal/vault"
 )
 
 func TestBuild(t *testing.T) {
@@ -109,3 +111,43 @@ func TestLinkHandSession(t *testing.T) {
 }
 
 func runnerWithStore(s task.Store) runner.Runner { return runner.Runner{Store: s} }
+
+func TestCalendarAndVaultViews(t *testing.T) {
+	from := time.Date(2026, 12, 14, 0, 0, 0, 0, time.Local) // a Monday
+	tasks := []task.Task{
+		{ID: "T1", Title: "Brief", Enabled: true, Schedule: "30 7 * * 1-5"},
+		{ID: "T2", Title: "Off", Enabled: false, Schedule: "0 8 * * *"},
+		{ID: "T3", Title: "Once", Enabled: true, At: "2026-12-16T09:00"},
+	}
+	items := []vault.Item{{Text: "call the bank", Due: from.AddDate(0, 0, 2)}, {Text: "far away", Due: from.AddDate(0, 0, 30)}}
+	cal := Calendar(tasks, items, from, 7)
+	runs, vaultItems := 0, 0
+	for _, e := range cal {
+		if e.Vault {
+			vaultItems++
+		} else {
+			runs++
+		}
+	}
+	if runs != 5+1 || vaultItems != 1 {
+		t.Fatalf("runs=%d vault=%d (%+v)", runs, vaultItems, cal)
+	}
+	for _, sz := range sizes {
+		for _, on := range []bool{false, true} {
+			a := NewLive(Live{})
+			a.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+			snap := Snapshot{Cal: cal, VaultOn: on}
+			if on {
+				snap.Tracks = []vault.Track{{Name: "Learn Go", State: "active", Next: "Warm-up quiz"}, {Name: "Learn Rust", State: "parked"}}
+				snap.Warn = []string{"3 active tracks. Your rule is at most 2."}
+			}
+			a.Update(loadedMsg{snap: snap, daemon: true})
+			for _, tab := range []string{"3", "4"} {
+				press(a, tab, "j", "j")
+				if lines := strings.Split(a.render(), "\n"); len(lines) != sz[1] {
+					t.Errorf("tab %s %dx%d: %d lines", tab, sz[0], sz[1], len(lines))
+				}
+			}
+		}
+	}
+}

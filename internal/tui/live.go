@@ -13,6 +13,7 @@ import (
 	"orch/internal/sched"
 	"orch/internal/task"
 	"orch/internal/tui/ui"
+	"orch/internal/vault"
 )
 
 // Live connects the screens to real tasks and sessions.
@@ -65,6 +66,15 @@ func (a *App) load() tea.Cmd {
 		agents, err := l.R.Claude.Agents()
 		snap := Build(tasks, func(id string) []task.Run { r, _ := l.R.Store.ReadRuns(id); return r }, agents, time.Now())
 		snap.Bad = bad
+		now := time.Now()
+		var items []vault.Item
+		if root := l.R.Cfg.Vault.Path; root != "" { // read only the vault folder you set in config.yaml
+			snap.VaultOn = true
+			items = vault.Open(vault.Items(root, now))
+			snap.Tracks, snap.Warn = vault.Tracks(root), vault.Warnings(root, now)
+		}
+		y, mo, d := now.Date()
+		snap.Cal = Calendar(tasks, items, time.Date(y, mo, d, 0, 0, 0, 0, time.Local), 14)
 		return loadedMsg{snap: snap, err: err, daemon: sched.Running()}
 	}
 }
@@ -84,6 +94,7 @@ func (a *App) apply(m loadedMsg) {
 	}
 	a.tasks, a.rows, a.src, a.nextRun = m.snap.Tasks, m.snap.Rows, m.snap.Src, m.snap.Next
 	a.loaded = true
+	a.snap = m.snap
 	if a.banner == 1 && m.daemon {
 		a.banner = 0
 	}

@@ -89,6 +89,8 @@ type App struct {
 	nextRun   string
 	dismissed bool
 	daemon    bool
+	snap      Snapshot
+	learnCur  int
 	watchT    int
 	watchS    int
 }
@@ -242,8 +244,10 @@ func (a *App) screen(h int) string {
 		s = a.homeView(h)
 	case a.tab == 1:
 		s = a.tasksView(h)
+	case a.tab == 2:
+		s = a.calendarView(h)
 	default:
-		s = a.p.Panel(tabNames[a.tab], []string{"", "", "", ui.Fit("", 0) + a.p.Muted("Coming in milestone M4.")}, a.w, h, true)
+		s = a.learnView(h)
 	}
 	if n := strings.Count(s, "\n") + 1; n < h {
 		s += strings.Repeat("\n", h-n)
