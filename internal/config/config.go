@@ -4,6 +4,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -16,7 +17,13 @@ type Project struct {
 	Permission string `yaml:"permission,omitempty"`
 }
 
+type Vault struct {
+	Path  string `yaml:"path"`
+	Write bool   `yaml:"write"` // vault writes are off unless this is true
+}
+
 type Config struct {
+	Vault                     Vault              `yaml:"vault"`
 	TasksDir                  string             `yaml:"tasks_dir"`
 	MaxLiveSessions           int                `yaml:"max_live_sessions"`
 	CleanupScheduledAfterDays int                `yaml:"cleanup_scheduled_after_days"`
@@ -74,9 +81,34 @@ func Load() (Config, error) {
 		return cfg, err
 	}
 	cfg.TasksDir = ExpandHome(cfg.TasksDir)
+	cfg.Vault.Path = ExpandHome(cfg.Vault.Path)
 	for k, p := range cfg.Projects {
 		p.Path = ExpandHome(p.Path)
 		cfg.Projects[k] = p
 	}
 	return cfg, nil
+}
+
+// Project finds a project by name. "vault" is built in when vault.path is set.
+func (c Config) Project(name string) (Project, bool) {
+	if p, ok := c.Projects[name]; ok {
+		return p, true
+	}
+	if name == "vault" && c.Vault.Path != "" {
+		return Project{Path: c.Vault.Path}, true
+	}
+	return Project{}, false
+}
+
+// ProjectNames lists project names, including the built-in "vault".
+func (c Config) ProjectNames() []string {
+	var names []string
+	for k := range c.Projects {
+		names = append(names, k)
+	}
+	if _, ok := c.Projects["vault"]; !ok && c.Vault.Path != "" {
+		names = append(names, "vault")
+	}
+	sort.Strings(names)
+	return names
 }

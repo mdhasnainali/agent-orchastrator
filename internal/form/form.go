@@ -4,7 +4,6 @@ package form
 import (
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -45,7 +44,7 @@ func Validate(cfg config.Config, t task.Task) (hint string, err error) {
 	case t.Permission == "dontAsk" && len(t.AllowedTools) == 0:
 		return "", errors.New("never ask with no allowed tools means Claude can do nothing")
 	}
-	if _, ok := cfg.Projects[t.Project]; !ok {
+	if _, ok := cfg.Project(t.Project); !ok {
 		return "", fmt.Errorf("project %q is not in config.yaml", t.Project)
 	}
 	if t.Schedule != "" && t.Permission != "dontAsk" {
@@ -73,7 +72,7 @@ func Preview(cfg config.Config, t task.Task) string {
 		}
 		short[i] = fmt.Sprintf("%q", a)
 	}
-	return "cd " + cfg.Projects[t.Project].Path + "\nclaude " + strings.Join(short, " ")
+	return "cd " + projectPath(cfg, t.Project) + "\nclaude " + strings.Join(short, " ")
 }
 
 func orDefault(v string) string {
@@ -101,11 +100,7 @@ func has(list []string, v string) bool {
 
 // Run shows the form. Pass a task to edit it, or an empty Task for a new one.
 func Run(cfg config.Config, in task.Task) (Result, error) {
-	projects := make([]string, 0, len(cfg.Projects))
-	for k := range cfg.Projects {
-		projects = append(projects, k)
-	}
-	sort.Strings(projects)
+	projects := cfg.ProjectNames()
 	if len(projects) == 0 {
 		return Result{}, fmt.Errorf("no projects in %s; add one under `projects:`", config.Path())
 	}
@@ -114,7 +109,7 @@ func Run(cfg config.Config, in task.Task) (Result, error) {
 		in.Created = time.Now().Format("2006-01-02")
 		in.Project = projects[0]
 	}
-	proj := cfg.Projects[in.Project]
+	proj, _ := cfg.Project(in.Project)
 	title, prompt := in.Title, in.Prompt
 	if names := config.Templates(); in.ID == "" && len(names) > 0 {
 		choice := "(blank)"
@@ -318,3 +313,5 @@ func first(vals ...string) string {
 	}
 	return ""
 }
+
+func projectPath(cfg config.Config, name string) string { p, _ := cfg.Project(name); return p.Path }

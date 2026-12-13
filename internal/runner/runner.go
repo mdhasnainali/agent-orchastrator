@@ -24,7 +24,7 @@ func New(cfg config.Config) Runner {
 
 // Dir is the working directory of a task: its project path.
 func (r Runner) Dir(t task.Task) (string, error) {
-	p, ok := r.Cfg.Projects[t.Project]
+	p, ok := r.Cfg.Project(t.Project)
 	if !ok {
 		return "", fmt.Errorf("task %s: project %q is not in %s", t.ID, t.Project, config.Path())
 	}
