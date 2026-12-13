@@ -90,6 +90,7 @@ type formUI struct {
 	f      *form.Form
 	edit   bool
 	cur    string // a field id, or idSave / idCancel
+	sub    int    // the option under the cursor in a Multi field
 	inputs map[string]*lineInput
 	area   textarea.Model
 	areaW  int
@@ -120,11 +121,11 @@ func (a *App) cfg() config.Config {
 
 func demoConfig() config.Config {
 	return config.Config{
-		Models: []string{"fable", "opus", "sonnet", "haiku"},
+		Models: []string{"fable", "opus", "sonnet", "haiku", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"},
 		Projects: map[string]config.Project{
-			"previa-api": {Path: "~/work/previa-api", Model: "sonnet", Effort: "high", Permission: "acceptEdits"},
-			"infra":      {Path: "~/work/infra", Model: "sonnet", Effort: "medium", Permission: "acceptEdits"},
-			"vault":      {Path: "~/notes", Model: "haiku", Effort: "low", Permission: "dontAsk"},
+			"previa-api": {Path: "~/work/previa-api", Model: "claude-sonnet-5-5", Effort: "high", Permission: "acceptEdits"},
+			"infra":      {Path: "~/work/infra", Model: "claude-sonnet-5-5", Effort: "medium", Permission: "acceptEdits"},
+			"vault":      {Path: "~/notes", Model: "claude-haiku-5-5", Effort: "low", Permission: "dontAsk"},
 		},
 	}
 }
@@ -204,7 +205,7 @@ func (fs *formUI) input(id string) *lineInput {
 
 func (a *App) setCur(id string) {
 	fs := a.fs
-	fs.cur = id
+	fs.cur, fs.sub = id, 0
 	if id == "prompt" {
 		fs.area.Focus()
 	} else {
@@ -277,6 +278,19 @@ func (a *App) formKey(m tea.KeyPressMsg) tea.Cmd {
 		}
 		if fl.ID == "template" {
 			fs.area.SetValue(fs.f.Vals["prompt"])
+		}
+	case form.Multi:
+		switch s {
+		case "left", "h":
+			fs.sub = max(fs.sub-1, 0)
+		case "right", "l":
+			fs.sub = min(fs.sub+1, len(fl.Opts)-1)
+		case "space", " ", "x":
+			fs.f.Toggle(fl, fs.sub)
+		case "up", "k":
+			a.moveCur(-1)
+		case "down", "j", "enter":
+			a.moveCur(1)
 		}
 	case form.Text:
 		in := fs.input(fl.ID)
@@ -486,6 +500,37 @@ func (a *App) choiceLine(opts []form.Opt, sel, w int, focused bool) string {
 	return strings.Join(parts, "  ")
 }
 
+// multiLines draws the options of a Multi field as check boxes, wrapped to w cells.
+func (a *App) multiLines(fl form.Field, w int, focused bool) []string {
+	on := a.fs.f.Ticked(fl.ID)
+	var lines []string
+	cur, used := "", 0
+	for i, o := range fl.Opts {
+		box := "[ ]"
+		if on[o.Value] {
+			box = a.sym("[✓]", "[x]")
+		}
+		text := box + " " + o.Label
+		item := a.p.Muted(text)
+		switch {
+		case focused && i == a.fs.sub:
+			item = a.p.Seg(text, a.p.T.BorderFocus, true, true)
+		case on[o.Value]:
+			item = a.p.Fg(a.p.T.TextStrong).Bold(true).Render(text)
+		}
+		if width := ansi.StringWidth(text); used > 0 && used+2+width > w {
+			lines, cur, used = append(lines, cur), "", 0
+		}
+		if used > 0 {
+			cur += "  "
+			used += 2
+		}
+		cur += item
+		used += ansi.StringWidth(text)
+	}
+	return append(lines, cur)
+}
+
 // inputBox draws a one-line field as a filled box (or [ brackets ] without color).
 func (a *App) inputBox(in *lineInput, ph string, w int, focused bool) string {
 	inner := w
@@ -556,6 +601,14 @@ func (a *App) formLines(cw, room int) (lines []string, focus int) {
 		case form.Choice:
 			i, _ := f.Selected(fl)
 			lines = append(lines, mark+lab+" "+a.choiceLine(fl.Opts, i, vw, focused))
+		case form.Multi:
+			for n, l := range a.multiLines(fl, vw, focused) {
+				if n == 0 {
+					lines = append(lines, mark+lab+" "+l)
+				} else {
+					lines = append(lines, pad+l)
+				}
+			}
 		case form.Text:
 			lines = append(lines, mark+lab+" "+a.inputBox(fs.input(fl.ID), fl.Placeholder, vw, focused))
 		case form.Area:
@@ -593,7 +646,11 @@ func (a *App) formLines(cw, room int) (lines []string, focus int) {
 			}
 		}
 		if focused {
-			for _, h := range strings.Split(ansi.Wrap(f.HintFor(fl), max(vw, 10), ""), "\n") {
+			hint := f.HintFor(fl)
+			if fl.Kind == form.Multi {
+				hint = fl.Opts[min(fs.sub, len(fl.Opts)-1)].Hint + " " + hint
+			}
+			for _, h := range strings.Split(ansi.Wrap(hint, max(vw, 10), ""), "\n") {
 				if h != "" {
 					lines = append(lines, pad+a.p.Muted(h))
 				}
@@ -683,6 +740,8 @@ func (a *App) formFooter() []string {
 		parts = []string{k("←→", "choose"), k("enter", "select")}
 	case fl.Kind == form.Choice:
 		parts = append(parts, k("←→", "change"))
+	case fl.Kind == form.Multi:
+		parts = append(parts, k("←→", "move"), k("space", "tick"))
 	case fl.Kind == form.Area:
 		parts = append(parts, k("ctrl+e", "editor"), k("ctrl+o", "improve"))
 	default:

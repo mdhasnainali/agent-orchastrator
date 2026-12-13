@@ -128,3 +128,17 @@ func TestTypingInFormDoesNotTriggerKeys(t *testing.T) {
 		t.Errorf("title = %q", got)
 	}
 }
+
+func TestToolsFieldTicksWithSpace(t *testing.T) {
+	a, _ := formApp(t)
+	press(a, "n")
+	goTo(t, a, "tools")
+	press(a, "right", "right", "right", " ") // Read, Grep, Glob are ticked; move to Edit and tick it
+	if got := a.fs.f.Vals["tools"]; got != "Read,Grep,Glob,Edit" {
+		t.Fatalf("tools = %q", got)
+	}
+	press(a, "x") // x also toggles: untick it again
+	if got := a.fs.f.Vals["tools"]; got != "Read,Grep,Glob" {
+		t.Errorf("tools = %q", got)
+	}
+}

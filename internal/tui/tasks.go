@@ -130,7 +130,7 @@ func (a *App) detailPanel(w, h int, focused bool) string {
 	}
 	half := iw / 2
 	pair := func(l1, v1 string, c1 color.Color, l2, v2 string, c2 color.Color) string {
-		return ui.Fit(a.p.Muted(fmt.Sprintf("%-10s", l1))+a.p.Fg(c1).Render(v1), half) + a.p.Muted(fmt.Sprintf("%-10s", l2)) + a.p.Fg(c2).Render(v2)
+		return ui.Fit(a.p.Muted(fmt.Sprintf("%-11s", l1))+a.p.Fg(c1).Render(v1), half) + a.p.Muted(fmt.Sprintf("%-11s", l2)) + a.p.Fg(c2).Render(v2)
 	}
 	sched, next := "none", "—"
 	if t.Scheduled {
@@ -138,7 +138,7 @@ func (a *App) detailPanel(w, h int, focused bool) string {
 	}
 	lines := []string{head, "",
 		pair("PROJECT", t.Project, a.p.T.Info, "MODEL", t.Model, a.p.T.Secondary),
-		pair("ACCESS", accessWords[t.Access], a.p.T.OK, "EFFORT", effortWords[t.Effort]+" ("+t.Effort+")", a.p.T.Working),
+		pair("PERMISSION", t.Access, a.p.T.OK, "EFFORT", t.Effort, a.p.T.Working),
 		pair("SCHEDULE", sched, a.p.T.Info, "NEXT RUN", next, a.p.T.Info),
 		"", a.p.Fg(a.p.T.Secondary).Bold(true).Render("PROMPT"), a.p.Fg(a.p.T.Border).Render("╭" + strings.Repeat("─", iw-2) + "╮")}
 	for i, l := range strings.Split(ansi.Wrap(t.Prompt, iw-4, ""), "\n") {
