@@ -1,6 +1,6 @@
 # 07 — User manual
 
-This manual covers what works today: milestone M1 (commands) and M0b (the look prototype, `orch demo`). The real full-screen app (M2) and the scheduler (M3) are not built yet. When they are, this file grows.
+This manual covers what works today: milestone M1 (commands) and M0b (the look prototype, `orch demo`). The real full-screen app (M2) is partly built (see section 9b). The scheduler (M3) is not built yet. When they are, this file grows.
 
 `orch` is a task manager for Claude Code. You save a task: a prompt, a model, an effort level. You run it. `orch` starts a Claude Code background session. You can list, read, attach to and stop every session of the task.
 
@@ -162,6 +162,31 @@ The colors come from your Omarchy theme (`~/.local/state/omarchy/current/theme/c
 The window must be at least 60×16. Below 100 columns you get one pane.
 
 Review list: see `05-tui-design.md`, section 13.
+
+## 9b. The real app: `orch`
+
+Run `orch` with no arguments. It opens the same screens as the demo, with your real tasks and sessions. It reads `claude agents --json` every 2 seconds (5 seconds over SSH).
+
+- **Home.** Needs you, Running, Upcoming (the next 8 scheduled runs, computed from your cron lines), Recent (last 24 hours) and Other sessions (sessions you started by hand). The right pane shows live output from `claude logs`.
+- **Tasks.** All tasks, with all sessions of the selected task.
+
+Keys that act on real data:
+
+| Key | Action |
+|---|---|
+| `enter` | Attach to the session. When you leave, you are back in `orch`. On an Upcoming row it opens the task. A session Claude no longer lists opens with `claude --resume`. |
+| `r` | Run the task now |
+| `f` | Tasks: run again as a fork of the selected session |
+| `x` | Stop the session (asks first) |
+| `n` / `e` | New task / edit task. The form opens in your terminal and `orch` returns when you finish. |
+| `d` | Tasks: mark the task done, or not done |
+| `w` | Watch the live output full screen |
+
+`orch` sends a desktop notification when a session of one of your tasks becomes `blocked`, `done` or `failed`. The first read after you start sends nothing.
+
+Sessions you started by hand show their state but no output. Open them in their own terminal.
+
+Not done yet in the real app: linking a hand-started session to a task (`a`), "optimize prompt" (`ctrl+o`), instant reload when you edit a task file (the 2-second refresh picks it up), and the scheduler.
 
 ## 9. Not built yet
 
