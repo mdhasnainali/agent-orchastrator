@@ -282,9 +282,18 @@ func Run(cfg config.Config, in task.Task) (Result, error) {
 }
 
 // cancelable lets esc quit the form, like ctrl+c. Run then returns huh.ErrUserAborted.
+// Huh does not list the quit key in its bottom help, so the hint rides on the next/submit keys.
 func cancelable(f *huh.Form) *huh.Form {
 	km := huh.NewDefaultKeyMap()
 	km.Quit = key.NewBinding(key.WithKeys("ctrl+c", "esc"))
+	for _, b := range []*key.Binding{
+		&km.Input.Next, &km.Input.Submit, &km.Text.Next, &km.Text.Submit,
+		&km.Select.Next, &km.Select.Submit, &km.Confirm.Next, &km.Confirm.Submit,
+		&km.Note.Next, &km.Note.Submit,
+	} {
+		h := b.Help()
+		b.SetHelp(h.Key, h.Desc+" • esc cancel")
+	}
 	return f.WithKeyMap(km)
 }
 
