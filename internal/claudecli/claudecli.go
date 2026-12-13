@@ -171,3 +171,30 @@ func (c Client) Interactive(args ...string) *exec.Cmd {
 
 // Rm removes a finished session from Claude's list. The chat stays.
 func (c Client) Rm(id string) error { _, err := c.output("", "rm", id); return err }
+
+const improverText = "You improve prompts for a coding agent. Keep the user's goal and every constraint. " +
+	"Make these explicit: the goal, where in the code to look, what not to change, and how to check that the work is done. " +
+	"Do not add new requirements. Return only the improved prompt."
+
+// OptimizeArgs is the argv of the one `claude -p` call orch makes. The draft goes in on stdin.
+func OptimizeArgs(model string) []string {
+	a := []string{"-p"}
+	if model != "" {
+		a = append(a, "--model", model)
+	}
+	return append(a, "--effort", "low", "--tools", "", "--no-session-persistence",
+		"--permission-prompts", "none", "--system-prompt", improverText)
+}
+
+// Optimize asks Claude for a better version of a draft prompt.
+func (c Client) Optimize(model, draft string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	var stdout, stderr bytes.Buffer
+	cmd := c.cmd(ctx, "", OptimizeArgs(model)...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(draft), &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("optimize failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(stdout.String()), nil
+}

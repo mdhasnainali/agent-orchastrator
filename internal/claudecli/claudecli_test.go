@@ -52,3 +52,11 @@ func TestParseAgents(t *testing.T) {
 		t.Fatalf("bad parse: %+v %v", got, err)
 	}
 }
+
+func TestOptimizeArgs(t *testing.T) {
+	got := OptimizeArgs("sonnet")
+	want := []string{"-p", "--model", "sonnet", "--effort", "low", "--tools", "", "--no-session-persistence", "--permission-prompts", "none"}
+	if !reflect.DeepEqual(got[:len(want)], want) || got[len(got)-2] != "--system-prompt" {
+		t.Fatalf("got %q", got)
+	}
+}
