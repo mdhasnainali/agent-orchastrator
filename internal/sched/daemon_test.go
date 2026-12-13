@@ -1,0 +1,126 @@
+package sched
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"orch/internal/claudecli"
+	"orch/internal/config"
+	"orch/internal/runner"
+	"orch/internal/task"
+)
+
+const fake = `#!/bin/sh
+f="$FAKE_DIR/agents.json"
+case "$1" in
+  agents) cat "$f" ;;
+  --bg) n=$3
+    echo "{\"id\":\"id-$n\",\"cwd\":\"$FAKE_CWD\",\"kind\":\"background\",\"startedAt\":9999999999999,\"sessionId\":\"sid-$n\",\"name\":\"$n\",\"state\":\"working\"}" >> "$FAKE_DIR/started"
+    (echo '['; paste -sd, "$FAKE_DIR/started"; echo ']') > "$f" ;;
+  rm) echo "$2" >> "$FAKE_DIR/removed" ;;
+  *) exit 1 ;;
+esac
+`
+
+type env struct {
+	d       *Daemon
+	dir     string
+	notices []string
+}
+
+func setup(t *testing.T, agents string, maxLive int) *env {
+	dir, proj := t.TempDir(), t.TempDir()
+	bin := filepath.Join(dir, "claude")
+	os.WriteFile(bin, []byte(fake), 0o755)
+	os.WriteFile(filepath.Join(dir, "agents.json"), []byte(agents), 0o644)
+	t.Setenv("FAKE_DIR", dir)
+	t.Setenv("FAKE_CWD", proj)
+	cfg := config.Config{TasksDir: filepath.Join(dir, "tasks"), MaxLiveSessions: maxLive, CleanupScheduledAfterDays: 7,
+		Projects: map[string]config.Project{"p": {Path: proj}}}
+	e := &env{dir: dir}
+	e.d = New(runner.Runner{Cfg: cfg, Store: task.Store{Dir: cfg.TasksDir}, Claude: claudecli.Client{Path: bin}})
+	e.d.Log = func(string, ...any) {}
+	e.d.Notify = func(title, body string) { e.notices = append(e.notices, title+": "+body) }
+	return e
+}
+
+func (e *env) add(t *testing.T, tk task.Task) task.Task {
+	tk.Project, tk.Prompt, tk.Isolate, tk.Enabled = "p", "hi", true, true
+	if err := e.d.R.Store.Save(&tk); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(tk.Path, old, old)
+	return tk
+}
+
+func TestStartsOncePerMinute(t *testing.T) {
+	e := setup(t, "[]", 3)
+	tk := e.add(t, task.Task{Title: "Every minute", Schedule: "* * * * *"})
+	e.d.Tick()
+	e.d.Tick()
+	if runs, _ := e.d.R.Store.ReadRuns(tk.ID); len(runs) != 1 || runs[0].Trigger != "schedule" {
+		t.Fatalf("runs = %+v", runs)
+	}
+}
+
+func TestLiveCapWaits(t *testing.T) {
+	e := setup(t, `[{"id":"a","sessionId":"x","state":"working"}]`, 1)
+	tk := e.add(t, task.Task{Title: "Waits", Schedule: "* * * * *"})
+	e.d.Tick()
+	if runs, _ := e.d.R.Store.ReadRuns(tk.ID); len(runs) != 0 {
+		t.Fatalf("started over the cap: %+v", runs)
+	}
+}
+
+func TestResumeSkippedWhileBaseWorking(t *testing.T) {
+	e := setup(t, `[{"id":"a","sessionId":"base","state":"working"}]`, 5)
+	tk := e.add(t, task.Task{Title: "Resumes", Schedule: "* * * * *", Start: "resume"})
+	e.d.R.Store.AppendRun(tk.ID, task.Run{At: time.Now().Add(-time.Hour).Format(time.RFC3339), Run: 1, Trigger: "manual", SessionID: "base", ShortID: "a"})
+	e.d.Tick()
+	runs, _ := e.d.R.Store.ReadRuns(tk.ID)
+	if len(runs) != 2 || runs[1].Skipped != busySkip {
+		t.Fatalf("runs = %+v", runs)
+	}
+}
+
+func TestTwoFailuresTurnScheduleOff(t *testing.T) {
+	e := setup(t, `[{"id":"a","sessionId":"s1","state":"failed"},{"id":"b","sessionId":"s2","state":"failed"}]`, 5)
+	tk := e.add(t, task.Task{Title: "Breaks", Schedule: "0 0 1 1 *"})
+	for i, id := range []string{"s1", "s2"} {
+		e.d.R.Store.AppendRun(tk.ID, task.Run{At: time.Now().Add(-time.Hour).Format(time.RFC3339), Run: i + 1, Trigger: "schedule", SessionID: id, ShortID: id})
+	}
+	e.d.Tick()
+	got, _ := e.d.R.Store.Get(tk.ID)
+	if got.Enabled || len(e.notices) != 1 || !strings.Contains(e.notices[0], "turned off") {
+		t.Fatalf("enabled=%v notices=%v", got.Enabled, e.notices)
+	}
+}
+
+func TestCleanupRemovesOldFinishedScheduled(t *testing.T) {
+	e := setup(t, `[{"id":"old","sessionId":"s1","state":"done"},{"id":"new","sessionId":"s2","state":"done"}]`, 5)
+	tk := e.add(t, task.Task{Title: "Clean", Schedule: "0 0 1 1 *"})
+	week := time.Now().Add(-8 * 24 * time.Hour).Format(time.RFC3339)
+	e.d.R.Store.AppendRun(tk.ID, task.Run{At: week, Run: 1, Trigger: "schedule", SessionID: "s1", ShortID: "old"})
+	e.d.R.Store.AppendRun(tk.ID, task.Run{At: time.Now().Format(time.RFC3339), Run: 2, Trigger: "schedule", SessionID: "s2", ShortID: "new"})
+	e.d.Tick()
+	data, _ := os.ReadFile(filepath.Join(e.dir, "removed"))
+	if strings.TrimSpace(string(data)) != "old" {
+		t.Fatalf("removed = %q", data)
+	}
+}
+
+func TestSecondDaemonCannotLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "daemon.lock")
+	first, err := Lock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if _, err := Lock(path); err == nil {
+		t.Fatal("second lock must fail")
+	}
+}
