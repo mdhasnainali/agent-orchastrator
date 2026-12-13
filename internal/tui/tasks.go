@@ -10,7 +10,6 @@ import (
 	"orch/internal/tui/ui"
 )
 
-// taskState is the symbol of a task row: its live session, else its own kind.
 // liveCount is how many sessions of the task are working or waiting for you.
 func liveCount(t Task) (n int) {
 	for _, s := range t.Sessions {
@@ -21,6 +20,7 @@ func liveCount(t Task) (n int) {
 	return n
 }
 
+// taskState is the symbol of a task row: its live session, else its own kind.
 func taskState(t Task) ui.State {
 	best := ui.Todo
 	for _, s := range t.Sessions {

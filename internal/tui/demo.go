@@ -95,3 +95,62 @@ var accessWords = map[string]string{"manual": "Ask for everything", "acceptEdits
 func sess(run int, when, trigger string, state ui.State, short, why, age string, log []string) Sess {
 	return Sess{Run: run, When: when, Trigger: trigger, State: state, Short: short, Why: why, Age: age, Log: log}
 }
+
+// demoCalendar makes a believable month around `now` for `orch demo`.
+func demoCalendar(from time.Time, days int, now time.Time) []CalEntry {
+	var out []CalEntry
+	at := func(d time.Time, hh, mm int) time.Time {
+		return time.Date(d.Year(), d.Month(), d.Day(), hh, mm, 0, 0, d.Location())
+	}
+	add := func(t time.Time, text, id string, failed bool) {
+		switch {
+		case t.After(now):
+			out = append(out, CalEntry{At: t, Text: id + " " + text, Kind: CalRun, Task: id})
+		case failed:
+			out = append(out, CalEntry{At: t, Text: id + " " + text, Kind: CalRan, State: ui.Failed, Task: id})
+		default:
+			out = append(out, CalEntry{At: t, Text: id + " " + text, Kind: CalRan, State: ui.Ready, Task: id})
+		}
+	}
+	today := startOfDay(now)
+	for i := 0; i < days; i++ {
+		d := from.AddDate(0, 0, i)
+		switch wd := d.Weekday(); {
+		case wd >= time.Monday && wd <= time.Friday:
+			add(at(d, 7, 30), "Morning brief", "T20", d.YearDay()%11 == 0)
+		}
+		if d.Weekday() == time.Wednesday {
+			add(at(d, 2, 0), "Backup check", "T22", false)
+		}
+		if d.Weekday() == time.Friday {
+			add(at(d, 17, 0), "Weekly digest", "T21", false)
+		}
+		if n := int(d.Sub(today).Hours() / 24); n < 0 && n%3 == 0 && n > -20 {
+			out = append(out, CalEntry{At: at(d, 14, 10), Text: "T12 Fix flaky test", Kind: CalRan, State: ui.Ready, Task: "T12"})
+			if n%2 == 0 {
+				out = append(out, CalEntry{At: at(d, 16, 45), Text: "T12 Fix flaky test", Kind: CalRan, State: ui.Failed, Task: "T12"})
+			}
+		}
+	}
+	vault := map[int][]string{
+		-2: {"Call the bank"}, 0: {"Prepare sprint demo"}, 1: {"Read Go chapter 4"},
+		3: {"Renew passport", "Pay electricity bill", "Dentist at 16:00", "Book flights"},
+		6: {"Write weekly review"}, 9: {"Send invoice"}, 14: {"Plan next quarter", "Update CV"},
+	}
+	for n, texts := range vault {
+		d := today.AddDate(0, 0, n)
+		for _, t := range texts {
+			if !d.Before(from) && d.Before(from.AddDate(0, 0, days)) {
+				out = append(out, CalEntry{At: d, Text: t, Kind: CalVault, Overdue: n < 0})
+			}
+		}
+	}
+	if !today.Before(from) && today.Before(from.AddDate(0, 0, days)) {
+		out = append(out, CalEntry{At: at(today, 10, 20), Text: "T12 Fix flaky test", Kind: CalRan, State: ui.Ready, Task: "T12"},
+			CalEntry{At: at(today, 18, 0), Text: "T18 Lint sweep", Kind: CalRun, Task: "T18"})
+	}
+	if d := today.AddDate(0, 0, 2); !d.Before(from) && d.Before(from.AddDate(0, 0, days)) {
+		out = append(out, CalEntry{At: at(d, 9, 0), Text: "T14 Add retry to client", Kind: CalRun, Task: "T14"})
+	}
+	return out
+}

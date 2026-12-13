@@ -6,6 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"orch/internal/tui/theme"
 )
 
 var sizes = [][2]int{{60, 16}, {80, 24}, {100, 30}, {140, 40}}
@@ -14,9 +16,12 @@ var sizes = [][2]int{{60, 16}, {80, 24}, {100, 30}, {140, 40}}
 func TestScreensFitAllSizes(t *testing.T) {
 	flows := map[string][]string{
 		"home": {}, "home-down": {"down", "down", "down"}, "watch": {"w"}, "tasks": {"2"},
-		"tasks-sessions": {"2", "tab"}, "tasks-detail": {"2", "right"}, "form": {"n", "enter"},
+		"tasks-sessions": {"2", "tab"}, "tasks-detail": {"2", "right"}, "form": {"n"}, "form-typed": {"n", "F", "i", "x", "enter", "p"}, "form-choices": {"n", "tab", "tab", "tab", "tab", "right", "tab", "right", "right"},
+		"form-when": {"n", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "right", "right", "right", "tab"}, "form-edit": {"2", "e"},
+		"form-buttons": {"n", "shift+tab", "shift+tab"}, "form-discard": {"n", "x", "esc"},
 		"help": {"?"}, "palette": {"ctrl+p", "r"}, "confirm": {"x"}, "banner": {"b"}, "banner2": {"b", "b"},
-		"calendar": {"3"}, "filter": {"/", "f", "l"}, "scope": {"2", "s", "s"},
+		"calendar": {"3"}, "calendar-day": {"3", "j", "l"}, "calendar-list": {"3", "v"}, "calendar-list-down": {"3", "v", "j", "j"},
+		"calendar-month": {"3", ".", ",", "t"}, "calendar-enter": {"3", "enter", "j"}, "filter": {"/", "f", "l"}, "scope": {"2", "s", "s"},
 	}
 	for name, keys := range flows {
 		for _, sz := range sizes {
@@ -55,5 +60,34 @@ func TestStopNeverConfirmsOnEnterDefault(t *testing.T) {
 	press(a, "x", "enter")
 	if a.toast != "" {
 		t.Errorf("enter on default No must not stop: %q", a.toast)
+	}
+}
+
+// Calendar and form must fit at every size with no color (NO_COLOR) and with ASCII icons, and with no heat colors.
+func TestCalendarAndFormInPlainModes(t *testing.T) {
+	modes := map[string]func(*App){
+		"nocolor":  func(a *App) { a.p.T = theme.None() },
+		"ascii":    func(a *App) { a.p.ASCII = true },
+		"terminal": func(a *App) { a.p.T = theme.Terminal() },
+	}
+	for name, setup := range modes {
+		for _, keys := range [][]string{{"3"}, {"3", "v", "j"}, {"3", "j", "j", "l"}, {"n"}, {"n", "tab", "tab", "tab", "tab", "right"}} {
+			for _, sz := range sizes {
+				a := New(false)
+				setup(a)
+				a.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+				press(a, keys...)
+				lines := strings.Split(a.render(), "\n")
+				if len(lines) != sz[1] {
+					t.Errorf("%s %v %dx%d: %d lines", name, keys, sz[0], sz[1], len(lines))
+				}
+				for i, l := range lines {
+					if ansi.StringWidth(l) > sz[0] {
+						t.Errorf("%s %v %dx%d: line %d is %d wide", name, keys, sz[0], sz[1], i, ansi.StringWidth(l))
+						break
+					}
+				}
+			}
+		}
 	}
 }

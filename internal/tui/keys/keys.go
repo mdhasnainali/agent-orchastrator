@@ -13,6 +13,11 @@ func a(id, name, help string, keys ...string) Action {
 	return Action{id, name, key.NewBinding(key.WithKeys(keys...), key.WithHelp(keys[0], help))}
 }
 
+// ah is like a, with the key text shown in the footer set by hand (for keys that come in pairs).
+func ah(id, name, helpKey, help string, keys ...string) Action {
+	return Action{id, name, key.NewBinding(key.WithKeys(keys...), key.WithHelp(helpKey, help))}
+}
+
 // All is every action. Order is the order in `?` and the palette.
 var All = []Action{
 	a("up", "Move up", "up", "up", "k"),
@@ -40,6 +45,10 @@ var All = []Action{
 	a("tab4", "Go to Learn", "Learn", "4"),
 	a("prev", "Previous tab", "prev tab", "["),
 	a("next", "Next tab", "next tab", "]"),
+	ah("cal-move", "Calendar: move between days", "←↑↓→", "move", "left", "right", "up", "down", "h", "j", "k", "l"),
+	ah("month", "Calendar: previous or next month", ",/.", "month", ",", ".", "pgup", "pgdown"),
+	a("today", "Calendar: jump to today", "today", "t"),
+	a("view", "Calendar: switch month and list view", "view", "v"),
 	a("banner", "Demo: toggle scheduler banner", "banner", "b"),
 	a("quit", "Quit", "quit", "q"),
 }
@@ -61,7 +70,8 @@ var Footer = map[string][]string{
 	"sessions": {"enter", "watch", "fork", "stop", "focus"},
 	"narrow":   {"enter", "right", "run", "new", "help"},
 	"watch":    {"enter:attach and answer", "follow", "up:scroll", "back"},
-	"form":     {"left:change", "focus:next field", "back", "enter:continue"},
+	"calendar": {"cal-move", "month", "today", "view", "new"},
+	"agenda":   {"up:move", "enter:open task", "today", "view:month view", "new"},
 	"empty":    {"new", "help", "quit"},
 	"other":    {"back", "quit"},
 }

@@ -1,18 +1,15 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strconv"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/huh/v2"
 	"github.com/spf13/cobra"
 	_ "time/tzdata"
 
 	"orch/internal/config"
-	"orch/internal/form"
 	"orch/internal/runner"
 	"orch/internal/task"
 	"orch/internal/tui"
@@ -20,9 +17,7 @@ import (
 
 func main() {
 	if err := root().Execute(); err != nil {
-		if !errors.Is(err, huh.ErrUserAborted) {
-			fmt.Fprintln(os.Stderr, "error:", err)
-		}
+		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
 }
@@ -59,14 +54,14 @@ func runArg(args []string) (int, error) {
 
 func root() *cobra.Command {
 	cmd := &cobra.Command{Use: "orch", Short: "Task manager for Claude Code background sessions", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error { return openTUI() }}
+		RunE: func(*cobra.Command, []string) error { return openTUI(nil, false) }}
 	taskCmd := &cobra.Command{Use: "task", Short: "Create, edit and list tasks"}
 	taskCmd.AddCommand(
 		&cobra.Command{Use: "new", Short: "Open the form for a new task", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-			return edit(task.Task{})
+			return openTUI(&task.Task{}, true)
 		}},
 		&cobra.Command{Use: "edit <id>", Short: "Edit a task in the form", Args: cobra.ExactArgs(1),
-			RunE: withTask(func(_ runner.Runner, t task.Task, _ []string) error { return edit(t) })},
+			RunE: withTask(func(_ runner.Runner, t task.Task, _ []string) error { return openTUI(&t, true) })},
 		&cobra.Command{Use: "ls", Short: "List tasks", Args: cobra.NoArgs, RunE: listTasks},
 	)
 	cmd.AddCommand(taskCmd,
@@ -86,25 +81,6 @@ func root() *cobra.Command {
 	return cmd
 }
 
-func edit(t task.Task) error {
-	r, err := load()
-	if err != nil {
-		return err
-	}
-	res, err := form.Run(r.Cfg, t)
-	if err != nil {
-		return err
-	}
-	if err := r.Store.Save(&res.Task); err != nil {
-		return err
-	}
-	fmt.Println("saved", res.Task.Path)
-	if res.RunNow {
-		return runNow(r, res.Task)
-	}
-	return nil
-}
-
 func runNow(r runner.Runner, t task.Task) error {
 	run, err := r.Run(t, "manual")
 	if err != nil {
@@ -115,22 +91,24 @@ func runNow(r runner.Runner, t task.Task) error {
 	return nil
 }
 
-func openTUI() error {
+// openTUI runs the app. With open set it starts on the task form; only quits when the form is done.
+func openTUI(open *task.Task, only bool) error {
 	r, err := load()
 	if err != nil {
 		return err
 	}
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	p := tea.NewProgram(tui.NewLive(tui.Live{R: r, Self: self}))
+	p := tea.NewProgram(tui.NewLive(tui.Live{R: r, Open: open, Only: only, OnDone: func(msg string) { done = msg }}))
 	if stop, err := tui.WatchDir(r.Cfg.TasksDir, p.Send); err == nil { // reload at once when a task file changes
 		defer stop()
 	}
 	_, err = p.Run()
+	if done != "" {
+		fmt.Println(done)
+	}
 	return err
 }
+
+var done string // the result line of `orch task new`, printed after the screen closes
 
 func templateCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "template", Short: "List saved prompts", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {

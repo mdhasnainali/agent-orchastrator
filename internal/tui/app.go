@@ -72,9 +72,7 @@ type App struct {
 	query     string
 	palCur    int
 	yes       bool
-	formStep  int
-	formCur   int
-	formVals  [4][]int
+	fs        *formUI
 	still     bool
 	quit      bool
 	live      *Live
@@ -91,6 +89,15 @@ type App struct {
 	learnCur  int
 	watchT    int
 	watchS    int
+
+	calSel      time.Time // selected day
+	calFrom     time.Time // first day of the list view
+	calCur      int       // selected entry of the list view
+	calList     bool      // list view instead of month view
+	calCache    map[string]*calDay
+	calCacheKey string
+	snapGen     int
+	nowFn       func() time.Time // tests set this; nil means the real clock
 }
 
 // New builds the demo app. Empty shows the empty state.
@@ -163,6 +170,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case logMsg:
 		a.logs[m.id] = m.lines
 	case actionMsg:
+		if a.live != nil && a.live.Only && m.err == nil { // `orch task new` is done once the task is saved
+			if a.live.OnDone != nil {
+				a.live.OnDone(m.toast)
+			}
+			return a, tea.Quit
+		}
 		if m.err != nil {
 			a.fail = m.err.Error()
 		} else if m.toast != "" {
@@ -178,8 +191,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.id == a.toastID {
 			a.toast = ""
 		}
+	case tea.PasteMsg:
+		if a.mode == mForm && a.fs != nil {
+			a.formPaste(m.Content)
+		}
+	case editedMsg, improvedMsg:
+		a.formMsg(m)
 	case tea.KeyPressMsg:
-		if m.String() == "ctrl+c" {
+		if m.String() == "ctrl+c" && a.mode != mForm { // in the form, ctrl+c cancels the form like esc
 			return a, tea.Quit
 		}
 		cmd := a.key(m)
@@ -258,6 +277,9 @@ func (a *App) screen(h int) string {
 }
 
 func (a *App) bannerLines() []string {
+	if a.mode == mForm {
+		return nil
+	}
 	switch a.banner {
 	case 1:
 		return []string{
@@ -338,6 +360,10 @@ func (a *App) footerContext() string {
 		return "form"
 	case a.mode == mWatch:
 		return "watch"
+	case a.tab == 2 && a.calList:
+		return "agenda"
+	case a.tab == 2:
+		return "calendar"
 	case a.tab > 1:
 		return "other"
 	case len(a.tasks) == 0:
@@ -354,7 +380,13 @@ func (a *App) footerContext() string {
 
 func (a *App) footer() string {
 	var parts []string
+	if a.mode == mForm && a.fs != nil {
+		parts = a.formFooter()
+	}
 	for _, spec := range keys.Footer[a.footerContext()] {
+		if a.mode == mForm {
+			break
+		}
 		id, label, _ := strings.Cut(spec, ":")
 		h := keys.Get(id).Binding.Help()
 		if label == "" {
@@ -379,7 +411,12 @@ func (a *App) footer() string {
 			}
 		}
 	}
-	if a.fail != "" {
+	if a.mode == mForm && a.fs != nil && (a.fs.err != "" || a.fs.armed) {
+		line2 = " " + a.p.Fg(a.p.T.Danger).Bold(true).Render("✗ "+a.fs.err)
+		if a.fs.armed {
+			line2 = " " + a.p.Fg(a.p.T.Warn).Bold(true).Render("▲ Discard this task? Press esc again to discard it, or any other key to keep editing.")
+		}
+	} else if a.fail != "" {
 		line2 = " " + a.p.Fg(a.p.T.Danger).Bold(true).Render("✗ "+strings.SplitN(a.fail, "\n", 2)[0]+"  (esc hides)")
 	} else if a.toast != "" {
 		line2 = " " + a.p.Fg(a.p.T.OK).Render("✓ "+a.toast)

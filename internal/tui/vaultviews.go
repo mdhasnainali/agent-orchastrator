@@ -12,66 +12,6 @@ import (
 	"orch/internal/vault"
 )
 
-func (a *App) calendarView(h int) string {
-	if a.live == nil {
-		return a.p.Panel("Calendar", []string{"", a.p.Muted("The calendar shows scheduled runs and dated vault tasks.")}, a.w, h, true)
-	}
-	y, mo, d := time.Now().Date()
-	start := time.Date(y, mo, d, 0, 0, 0, 0, time.Local)
-	byDay := make([][]CalEntry, 7)
-	for _, e := range a.snap.Cal {
-		if n := int(e.At.Sub(start).Hours() / 24); n >= 0 && n < 7 {
-			byDay[n] = append(byDay[n], e)
-		}
-	}
-	entry := func(e CalEntry, w int) string {
-		if e.Vault {
-			return ui.Fit(a.p.Fg(a.p.T.Warn).Render("○ ")+a.p.Plain(e.Text), w)
-		}
-		return ui.Fit(a.p.Fg(a.p.T.Info).Render(e.At.Format("15:04")+" ")+a.p.Plain(e.Text), w)
-	}
-	if a.w >= 100 {
-		colW := (a.w - 4) / 7
-		var cols [7][]string
-		for d := 0; d < 7; d++ {
-			day := start.AddDate(0, 0, d)
-			head := a.p.Strong(day.Format("Mon 2"))
-			if d == 0 {
-				head = a.p.Fg(a.p.T.BorderFocus).Bold(true).Render("Today " + day.Format("2"))
-			}
-			cols[d] = append(cols[d], ui.Fit(head, colW-1), a.p.Muted(strings.Repeat("─", colW-2)))
-			for _, e := range byDay[d] {
-				cols[d] = append(cols[d], entry(e, colW-1))
-			}
-		}
-		var lines []string
-		for r := 0; r < h-2; r++ {
-			line := ""
-			for d := 0; d < 7; d++ {
-				cell := ""
-				if r < len(cols[d]) {
-					cell = cols[d][r]
-				}
-				line += ui.Fit(cell, colW)
-			}
-			lines = append(lines, line)
-		}
-		return a.p.Panel("Calendar · this week", lines, a.w, h, true)
-	}
-	var lines []string
-	for d := 0; d < 7; d++ {
-		day := start.AddDate(0, 0, d)
-		lines = append(lines, a.p.Strong(day.Format("Mon Jan 2")))
-		if len(byDay[d]) == 0 {
-			lines = append(lines, a.p.Muted("  —"))
-		}
-		for _, e := range byDay[d] {
-			lines = append(lines, "  "+entry(e, a.w-8))
-		}
-	}
-	return a.p.Panel("Calendar · this week", window(lines, 0, h-2), a.w, h, true)
-}
-
 func (a *App) learnView(h int) string {
 	var lines []string
 	switch {

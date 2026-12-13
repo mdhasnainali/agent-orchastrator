@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"orch/internal/task"
 	"orch/internal/tui/keys"
 	"orch/internal/tui/ui"
 )
@@ -143,18 +144,17 @@ func (a *App) mainKey(m tea.KeyPressMsg) tea.Cmd {
 			a.banner = 0
 		}
 	}
+	if a.tab == 2 {
+		return a.calKey(m)
+	}
 	if a.tab == 3 {
 		return a.learnKey(m)
 	}
 	if a.tab > 1 {
 		return nil
 	}
-	if is("new") && a.live != nil {
-		return a.openForm("task", "new")
-	}
 	if is("new") {
-		a.mode, a.formStep, a.formCur = mForm, 0, 0
-		return nil
+		return a.openTaskForm(task.Task{}, false)
 	}
 	if len(a.tasks) == 0 {
 		return nil
@@ -192,8 +192,8 @@ func (a *App) listKey(m tea.KeyPressMsg) tea.Cmd {
 			a.mode = mMain
 		}
 		a.sessFoc = false
-	case a.tab == 1 && is("edit"):
-		a.mode, a.formStep, a.formCur = mForm, 0, 0
+	case a.tab == 1 && is("edit") && len(a.tasks) > 0:
+		return a.openTaskForm(demoToTask(a.tasks[t]), true)
 	case a.tab == 1 && is("done") && ok:
 		a.tasks[t].Done = !a.tasks[t].Done
 		return a.setToast("Marked " + a.tasks[t].ID + map[bool]string{true: " done", false: " as not done"}[a.tasks[t].Done])
@@ -284,43 +284,4 @@ func (a *App) paletteList() []keys.Action {
 		}
 	}
 	return out
-}
-
-func (a *App) formKey(m tea.KeyPressMsg) tea.Cmd {
-	n := len(formFields[a.formStep])
-	cur := &a.formVals[a.formStep]
-	if len(*cur) < n {
-		*cur = make([]int, n)
-	}
-	switch s := m.String(); s {
-	case "esc":
-		if a.formStep == 0 {
-			a.mode = mMain
-		} else {
-			a.formStep--
-		}
-		a.formCur = 0
-	case "enter":
-		if a.formStep < 2 {
-			a.formStep++
-			a.formCur = 0
-		} else {
-			a.mode = mMain
-			return a.setToast("Demo: task saved")
-		}
-	case "tab", "down", "j":
-		a.formCur = (a.formCur + 1) % n
-	case "shift+tab", "up", "k":
-		a.formCur = (a.formCur + n - 1) % n
-	case "left", "h", "right", "l":
-		d := 1
-		if s == "left" || s == "h" {
-			d = -1
-		}
-		f := formFields[a.formStep][a.formCur]
-		if len(f.opts) > 0 {
-			(*cur)[a.formCur] = ((*cur)[a.formCur] + d + len(f.opts)) % len(f.opts)
-		}
-	}
-	return nil
 }

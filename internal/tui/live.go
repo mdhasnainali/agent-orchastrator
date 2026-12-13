@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -18,8 +17,10 @@ import (
 
 // Live connects the screens to real tasks and sessions.
 type Live struct {
-	R    runner.Runner
-	Self string // path of this program, used to open the form
+	R      runner.Runner
+	Open   *task.Task   // open the task form at start: a new task (empty ID) or the one to edit
+	Only   bool         // quit when the form is done (`orch task new`)
+	OnDone func(string) // called with the result line when Only is set
 }
 
 type loadedMsg struct {
@@ -42,6 +43,9 @@ type reloadMsg struct{ err error }
 func NewLive(l Live) *App {
 	a := New(true)
 	a.live, a.logs, a.prevState = &l, map[string][]string{}, map[string]ui.State{}
+	if l.Open != nil {
+		a.openTaskForm(*l.Open, l.Open.ID != "")
+	}
 	return a
 }
 
@@ -73,8 +77,7 @@ func (a *App) load() tea.Cmd {
 			items = vault.Open(vault.Items(root, now))
 			snap.Tracks, snap.Warn = vault.Tracks(root), vault.Warnings(root, now)
 		}
-		y, mo, d := now.Date()
-		snap.Cal = Calendar(tasks, items, time.Date(y, mo, d, 0, 0, 0, 0, time.Local), 14)
+		snap.Items = items
 		return loadedMsg{snap: snap, err: err, daemon: sched.Running()}
 	}
 }
@@ -94,6 +97,7 @@ func (a *App) apply(m loadedMsg) {
 	}
 	a.tasks, a.rows, a.src, a.nextRun = m.snap.Tasks, m.snap.Rows, m.snap.Src, m.snap.Next
 	a.loaded = true
+	a.snapGen++
 	a.snap = m.snap
 	if a.banner == 1 && m.daemon {
 		a.banner = 0
@@ -173,10 +177,14 @@ func (a *App) fetchLog() tea.Cmd {
 
 // act runs fn in the background and shows its result as a toast.
 func (a *App) act(start string, fn func() (string, error)) tea.Cmd {
-	return tea.Batch(a.setToast(start), func() tea.Msg {
+	run := func() tea.Msg {
 		msg, err := fn()
 		return actionMsg{msg, err}
-	})
+	}
+	if start == "" {
+		return run
+	}
+	return tea.Batch(a.setToast(start), run)
 }
 
 func (a *App) attach(t, s int) tea.Cmd {
@@ -192,10 +200,6 @@ func (a *App) attach(t, s int) tea.Cmd {
 		}
 	}
 	return tea.ExecProcess(cmd, func(err error) tea.Msg { return reloadMsg{err} })
-}
-
-func (a *App) openForm(args ...string) tea.Cmd {
-	return tea.ExecProcess(exec.Command(a.live.Self, args...), func(err error) tea.Msg { return reloadMsg{err} })
 }
 
 // liveKey handles the actions that need real data. handled=false falls back to the shared keys.
@@ -240,7 +244,7 @@ func (a *App) liveKey(m tea.KeyPressMsg, t, s int, ok bool) (tea.Cmd, bool) {
 			return "Marked " + tk.ID + " " + tk.Status, R.Store.Save(&tk)
 		}), true
 	case is("edit") && a.tab == 1 && isTask:
-		return a.openForm("task", "edit", a.src[t].ID), true
+		return a.openTaskForm(a.src[t], true), true
 	}
 	return nil, false
 }

@@ -23,7 +23,7 @@ type Snapshot struct {
 	Bad   []task.Broken
 
 	VaultOn bool
-	Cal     []CalEntry
+	Items   []vault.Item // open dated vault tasks, for the calendar
 	Tracks  []vault.Track
 	Warn    []string
 }
@@ -183,44 +183,43 @@ func badgeWord(s ui.State) string {
 	return map[ui.State]string{ui.Needs: "waiting", ui.Working: "working", ui.Ready: "ready", ui.Failed: "failed", ui.Stopped: "stopped"}[s]
 }
 
-// CalEntry is one line of the calendar: a scheduled run or a dated vault task.
-type CalEntry struct {
-	At    time.Time
-	Text  string
-	Vault bool
-}
-
-// Calendar lists scheduled runs and dated vault tasks from `from` for `days` days.
-func Calendar(tasks []task.Task, items []vault.Item, from time.Time, days int) []CalEntry {
+// Calendar lists planned runs and dated vault tasks from `from` for `days` days. Planned runs
+// before `now` are left out: what really ran shows from the sessions instead.
+func Calendar(tasks []task.Task, items []vault.Item, from time.Time, days int, now time.Time) []CalEntry {
 	to := from.AddDate(0, 0, days)
 	var out []CalEntry
 	for _, t := range tasks {
 		if !t.Enabled {
 			continue
 		}
+		name := t.ID + " " + t.Title
 		if t.At != "" {
-			if at, err := time.ParseInLocation("2006-01-02T15:04", t.At, from.Location()); err == nil && !at.Before(from) && at.Before(to) {
-				out = append(out, CalEntry{at, t.ID + " " + t.Title, false})
+			if at, err := time.ParseInLocation("2006-01-02T15:04", t.At, from.Location()); err == nil && !at.Before(from) && at.Before(to) && !at.Before(now) {
+				out = append(out, CalEntry{At: at, Text: name, Kind: CalRun, Task: t.ID})
 			}
 		}
 		if t.Schedule == "" {
 			continue
 		}
 		tick := from.Add(-time.Second)
-		for n := 0; n < 200; n++ {
+		if now.After(tick) {
+			tick = now
+		}
+		for n := 0; n < 500; n++ {
 			next, err := gronx.NextTickAfter(t.Schedule, tick, false)
 			if err != nil || !next.Before(to) {
 				break
 			}
-			out = append(out, CalEntry{next, t.ID + " " + t.Title, false})
+			out = append(out, CalEntry{At: next, Text: name, Kind: CalRun, Task: t.ID})
 			tick = next
 		}
 	}
+	today := startOfDay(now)
 	for _, it := range items {
 		if !it.Due.IsZero() && !it.Due.Before(from) && it.Due.Before(to) && !it.Done {
-			out = append(out, CalEntry{it.Due, it.Text, true})
+			out = append(out, CalEntry{At: it.Due, Text: it.Text, Kind: CalVault, Overdue: it.Due.Before(today)})
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	sortEntries(out)
 	return out
 }

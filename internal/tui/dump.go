@@ -31,6 +31,10 @@ func press(a *App, keys ...string) {
 			msg = tea.KeyPressMsg{Code: tea.KeyRight}
 		case "down":
 			msg = tea.KeyPressMsg{Code: tea.KeyDown}
+		case "shift+tab":
+			msg = tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+		case "ctrl+c":
+			msg = tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
 		case "ctrl+p":
 			msg = tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl}
 		default:
@@ -43,8 +47,9 @@ func press(a *App, keys ...string) {
 // views are the key sequences that reach each screen from the start.
 var views = map[string][]string{
 	"home": {}, "watch": {"w"}, "tasks": {"2"}, "tasks-sessions": {"2", "tab"}, "tasks-detail": {"2", "right"},
-	"form": {"n", "enter"}, "help": {"?"}, "palette": {"ctrl+p", "r"}, "confirm": {"x"},
-	"banner-scheduler": {"b"}, "banner-error": {"b", "b"}, "calendar": {"3"}, "filter": {"/", "f", "l"},
+	"form": {"n"}, "form-filled": {"n", "F", "i", "x", " ", "f", "l", "a", "k", "y", "tab", "T", "h", "e", " ", "t", "e", "s", "t", " ", "f", "a", "i", "l", "s", "tab"},
+	"form-schedule": {"n", "t", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "right", "right", "right", "tab", "right", "tab", "tab"}, "form-edit": {"2", "e"}, "help": {"?"}, "palette": {"ctrl+p", "r"}, "confirm": {"x"},
+	"banner-scheduler": {"b"}, "banner-error": {"b", "b"}, "calendar": {"3"}, "calendar-list": {"3", "v"}, "filter": {"/", "f", "l"},
 }
 
 // Dump writes every screen at four sizes to dir as .ansi (with color) and .txt (plain).

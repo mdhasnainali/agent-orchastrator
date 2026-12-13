@@ -38,64 +38,6 @@ func (a *App) watchView(h int) string {
 	return a.p.Panel(title, lines, a.w, h, true)
 }
 
-type field struct {
-	label, hint, val string
-	opts             []string
-}
-
-var formFields = [3][]field{
-	{
-		{label: "Title", hint: "Used for the file name and the session name.", val: "Fix flaky test"},
-		{label: "Prompt", hint: "What Claude should do. ctrl+e opens your editor.", val: "The test `test_retry_backoff` fails about one run in ten…"},
-	},
-	{
-		{"Project", "Where Claude works.", "", []string{"previa-api", "infra", "vault"}},
-		{"Model", "fable · opus · sonnet · haiku · custom", "", []string{"sonnet", "opus", "haiku", "fable", "custom…"}},
-		{"Effort", "Higher is slower and uses more of your limit.", "", []string{"Thorough (high)", "Quick (low)", "Balanced (medium)", "Very thorough (xhigh)", "Maximum (max)"}},
-		{"Permissions", "Claude may edit files. It asks before other actions.", "", []string{"Edits allowed", "Ask for everything", "Automatic", "Never ask", "Plan only"}},
-		{"Allowed tools", "Runs without asking. Presets, or your own list.", "", []string{"Read, edit and git", "None", "Read only", "Read and edit", "Custom…"}},
-		{"Git worktree", "Keeps this task's changes apart from your work.", "", []string{"Yes", "No"}},
-		{"Start", "New, or resume or fork an earlier session.", "", []string{"New session", "Resume a session", "Fork a session"}},
-	},
-	{
-		{"When", "Run now, or later.", "", []string{"Save only", "Run now", "Once at a date and time", "Repeat"}},
-		{"If the machine was off", "What to do with a missed run.", "", []string{"Skip it", "Run once when it is back"}},
-	},
-}
-
-var stepNames = []string{"Prompt", "How to run", "When"}
-
-func (a *App) formView(h int) string {
-	w := min(a.w, 78)
-	fields := formFields[a.formStep]
-	vals := a.formVals[a.formStep]
-	var lines []string
-	for i, f := range fields {
-		lines = append(lines, "")
-		cur := i == a.formCur
-		marker := " "
-		if cur {
-			marker = a.p.Fg(a.p.T.BorderFocus).Bold(true).Render("▌")
-		}
-		value := a.p.Plain(f.val)
-		if len(f.opts) > 0 {
-			idx := 0
-			if i < len(vals) {
-				idx = vals[i]
-			}
-			value = a.p.Plain("‹ " + f.opts[idx] + " ›")
-			if cur {
-				value = a.p.Fg(a.p.T.BorderFocus).Bold(true).Render("‹ " + f.opts[idx] + " ›")
-			}
-		}
-		lines = append(lines, marker+a.p.Muted(fmt.Sprintf("%-23s", f.label))+value, " "+strings.Repeat(" ", 23)+a.p.Muted(f.hint))
-	}
-	title := fmt.Sprintf("New task · step %d of 3 · %s", a.formStep+1, stepNames[a.formStep])
-	bh := min(h, len(lines)+3)
-	panel := a.p.Panel(title, lines, w, bh, true)
-	return a.center(panel, w, bh, h)
-}
-
 func (a *App) center(block string, w, bh, h int) string {
 	pad := strings.Repeat(" ", (a.w-w)/2)
 	var out []string
