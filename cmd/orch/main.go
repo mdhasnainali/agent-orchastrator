@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"github.com/spf13/cobra"
 	_ "time/tzdata"
@@ -14,6 +15,7 @@ import (
 	"orch/internal/form"
 	"orch/internal/runner"
 	"orch/internal/task"
+	"orch/internal/tui"
 )
 
 func main() {
@@ -56,7 +58,8 @@ func runArg(args []string) (int, error) {
 }
 
 func root() *cobra.Command {
-	cmd := &cobra.Command{Use: "orch", Short: "Task manager for Claude Code background sessions", SilenceUsage: true, SilenceErrors: true}
+	cmd := &cobra.Command{Use: "orch", Short: "Task manager for Claude Code background sessions", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error { return openTUI() }}
 	taskCmd := &cobra.Command{Use: "task", Short: "Create, edit and list tasks"}
 	taskCmd.AddCommand(
 		&cobra.Command{Use: "new", Short: "Open the form for a new task", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
@@ -107,4 +110,17 @@ func runNow(r runner.Runner, t task.Task) error {
 	fmt.Printf("started %s run %d, session %s\nWatch it: orch logs %s %d    Attach: orch open %s %d\n",
 		t.ID, run.Run, run.ShortID, t.ID, run.Run, t.ID, run.Run)
 	return nil
+}
+
+func openTUI() error {
+	r, err := load()
+	if err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	_, err = tea.NewProgram(tui.NewLive(tui.Live{R: r, Self: self})).Run()
+	return err
 }
