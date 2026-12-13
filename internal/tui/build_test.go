@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"orch/internal/claudecli"
+	"orch/internal/runner"
 	"orch/internal/task"
 	"orch/internal/tui/ui"
 )
@@ -70,3 +71,41 @@ func TestLiveRenders(t *testing.T) {
 		e.render()
 	}
 }
+
+func TestLinkHandSession(t *testing.T) {
+	store := task.Store{Dir: t.TempDir()}
+	tk := task.Task{Title: "Target", Prompt: "p", Enabled: true}
+	store.Save(&tk)
+	now := time.Now()
+	agents := []claudecli.Session{{ID: "h1", SessionID: "hand-1", Name: "mine", Kind: "background", State: "done", StartedAt: now.UnixMilli()}}
+	snap := Build([]task.Task{tk}, func(string) []task.Run { return nil }, agents, now)
+
+	a := NewLive(Live{R: runnerWithStore(store)})
+	a.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	a.Update(loadedMsg{snap: snap, daemon: true})
+	press(a, "j") // the only rows: Upcoming none, Other sessions 1 -> cursor already on it
+	a.homeCur = len(a.visibleRows()) - 1
+	press(a, "a")
+	if a.overlay != oLink {
+		t.Fatal("link overlay did not open")
+	}
+	cmd := a.linkKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	var run func(tea.Cmd)
+	run = func(c tea.Cmd) {
+		if c == nil {
+			return
+		}
+		if b, ok := c().(tea.BatchMsg); ok {
+			for _, x := range b {
+				run(x)
+			}
+		}
+	}
+	run(cmd)
+	runs, _ := store.ReadRuns(tk.ID)
+	if len(runs) != 1 || runs[0].Trigger != "linked" || runs[0].SessionID != "hand-1" {
+		t.Fatalf("runs = %+v", runs)
+	}
+}
+
+func runnerWithStore(s task.Store) runner.Runner { return runner.Runner{Store: s} }

@@ -248,3 +248,40 @@ func (a *App) stop() tea.Cmd {
 	id, name := a.tasks[t].Sessions[s].ID, a.tasks[t].ID
 	return a.act("", func() (string, error) { return "Stopped " + name, a.live.R.Claude.Stop(id) })
 }
+
+func (a *App) linkView(h int) string {
+	var lines []string
+	for i, t := range a.src {
+		mark := " "
+		if i == a.linkCur {
+			mark = a.p.Fg(a.p.T.BorderFocus).Bold(true).Render("▌")
+		}
+		lines = append(lines, mark+a.p.Fg(a.p.T.Secondary).Bold(true).Render(t.ID)+" "+a.p.Plain(t.Title))
+	}
+	lines = append(lines, "", a.p.Muted("enter links · esc cancels"))
+	return a.p.Popup("Link this session to a task", window(lines, a.linkCur, max(h-6, 3)), a.w, h, min(a.w, 56))
+}
+
+// linkKey picks the task for a hand-started session and writes a "linked" line to its runs file.
+func (a *App) linkKey(m tea.KeyPressMsg) tea.Cmd {
+	switch m.String() {
+	case "esc":
+		a.overlay = oNone
+	case "up", "k":
+		a.linkCur = clamp(a.linkCur-1, len(a.src))
+	case "down", "j":
+		a.linkCur = clamp(a.linkCur+1, len(a.src))
+	case "enter":
+		a.overlay = oNone
+		t, s, ok := a.current()
+		if !ok || !a.tasks[t].Hand {
+			return nil
+		}
+		sess, target, store := a.tasks[t].Sessions[s], a.src[clamp(a.linkCur, len(a.src))], a.live.R.Store
+		return a.act("", func() (string, error) {
+			run := task.Run{Run: store.NextRun(target.ID), Trigger: "linked", SessionID: sess.Session, ShortID: sess.ID}
+			return "Linked to " + target.ID + " as run " + fmt.Sprint(run.Run), store.AppendRun(target.ID, run)
+		})
+	}
+	return nil
+}

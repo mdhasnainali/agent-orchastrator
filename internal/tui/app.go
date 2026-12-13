@@ -37,6 +37,7 @@ const (
 	oHelp
 	oPalette
 	oConfirm
+	oLink
 )
 
 var tabNames = []string{"Home", "Tasks", "Calendar", "Learn"}
@@ -71,6 +72,7 @@ type App struct {
 	scroll    int
 	query     string
 	palCur    int
+	linkCur   int
 	yes       bool
 	formStep  int
 	formCur   int
@@ -219,6 +221,8 @@ func (a *App) render() string {
 		body = a.paletteView(bodyH)
 	case a.overlay == oConfirm:
 		body = a.confirmView(bodyH)
+	case a.overlay == oLink:
+		body = a.linkView(bodyH)
 	default:
 		body = a.screen(bodyH)
 	}
