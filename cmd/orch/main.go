@@ -79,6 +79,7 @@ func root() *cobra.Command {
 		&cobra.Command{Use: "ls", Short: "List all Claude sessions, joined to tasks", Args: cobra.NoArgs, RunE: lsAll},
 		demoCmd(),
 		daemonCmd(),
+		vaultCmd(),
 		templateCmd(),
 		&cobra.Command{Use: "doctor", Short: "Check the setup", Args: cobra.NoArgs, RunE: doctor},
 	)
