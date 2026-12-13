@@ -168,3 +168,6 @@ func (c Client) Interactive(args ...string) *exec.Cmd {
 	cmd.Env = Env()
 	return cmd
 }
+
+// Rm removes a finished session from Claude's list. The chat stays.
+func (c Client) Rm(id string) error { _, err := c.output("", "rm", id); return err }
