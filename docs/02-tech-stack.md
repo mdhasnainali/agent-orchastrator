@@ -5,7 +5,7 @@ Versions were read from the Go module proxy on 2026-12-13. Your machine has Go 1
 
 ## 1. Decision
 
-Go. Bubble Tea v2 for the TUI. Huh v2 for the prompt form. Plain files for storage. No database. Runs on macOS and Linux (Ubuntu, Omarchy). Verified: it builds for `linux/amd64`, `linux/arm64`, `darwin/arm64` and `darwin/amd64` with no C compiler. See `06-platforms.md`.
+Go. Bubble Tea v2 for the TUI. The task form is our own screen, built on the Bubbles text area. Plain files for storage. No database. Runs on macOS and Linux (Ubuntu, Omarchy). Verified: it builds for `linux/amd64`, `linux/arm64`, `darwin/arm64` and `darwin/amd64` with no C compiler. See `06-platforms.md`.
 
 ## 2. Why Go
 
@@ -35,7 +35,7 @@ Python with Textual is the fastest way to a first screen. It loses on shipping o
 | TUI framework | `charm.land/bubbletea/v2` | v2.3.0 | Both `charm.land/...` and `github.com/charmbracelet/bubbletea/v2` resolve today. Use `charm.land`. |
 | List, text input, viewport, help | `charm.land/bubbles/v2` | v2.2.2 | |
 | Styling | `charm.land/lipgloss/v2` | v2.1.1 | |
-| Forms (the prompt form) | `charm.land/huh/v2` | v2.0.3 | `Text` field (multi-line) with `ExternalEditor(true)`: `ctrl+e` opens `$EDITOR`. `Select` field for model, effort and so on. A form is a normal Bubble Tea model, so it embeds in the TUI. It also runs standalone. |
+| Prompt text box | `charm.land/bubbles/v2/textarea` | v2.2.2 | The multi-line prompt field. `ctrl+e` is moved off its line-end key so it can open `$EDITOR`. The other fields are drawn by orch, with theme colors. |
 | CLI commands | `github.com/spf13/cobra` | v1.10.2 | |
 | YAML (frontmatter and config) | `gopkg.in/yaml.v3` | v3.0.1 | One format for everything. |
 | Cron expressions | `github.com/adhocore/gronx` | v1.20.17 | Parse cron, find previous and next run. Check the exact functions in M3. |

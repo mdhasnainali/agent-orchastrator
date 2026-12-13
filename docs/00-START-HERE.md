@@ -16,7 +16,7 @@ Working name: `orch`. Status: final draft, waiting for your approval. Written 20
 | Attach to any session and see what is happening | `enter` attaches. The preview and `w` show live output without attaching. CLI: `orch open`, `orch logs`. | M1, M2 |
 | One task with many sessions, all listed | The task's **Sessions** list: run number, time, trigger, state. CLI: `orch sessions T12`. Each one can be attached, watched or forked. | M1, M2 |
 | No stored chat | `orch` stores only the task and a list of session ids. Claude keeps the chat. | M1 |
-| A form for prompt, model and effort | Three-step form with a command preview | M1 |
+| A form for prompt, model and effort | One-page form with a summary and a command preview | M1 |
 | Beautiful and friendly TUI | `05-tui-design.md`: follows your system theme, plain words, symbol plus word plus color | M0b |
 | macOS and Linux | `06-platforms.md` | All |
 | Subscription only | `01-architecture.md`, section 5 | All |
@@ -67,7 +67,7 @@ Working name: `orch`. Status: final draft, waiting for your approval. Written 20
 - What `claude logs` prints, and whether it works for finished sessions. M0 check 8.
 - Whether a restarted service keeps the sessions alive. M0 check 10.
 - Anything at run time on macOS and Ubuntu. I only have your Omarchy machine. The code compiles for all four targets.
-- A custom Huh form theme, and drawing a popup over other content.
+- Drawing a popup over other content.
 
 ## 7. Three small open items
 

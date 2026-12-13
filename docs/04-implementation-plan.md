@@ -6,7 +6,7 @@ How to use it: when you approve, tell me "Implement M0b from docs/04-implementat
 
 ## 1. Decisions that are fixed
 
-- Language: Go 1.27. TUI: Bubble Tea v2, Bubbles v2, Lip Gloss v2. Forms: Huh v2. CLI: cobra. YAML: yaml.v3. Watcher: fsnotify. Cron: gronx.
+- Language: Go 1.27. TUI: Bubble Tea v2, Bubbles v2, Lip Gloss v2. Forms: our own screen on the Bubbles text area. CLI: cobra. YAML: yaml.v3. Watcher: fsnotify. Cron: gronx.
 - No database. Tasks are Markdown files. Chat stays inside Claude Code.
 - Every task runs as a Claude Code background session (`claude --bg`). See `01-architecture.md`, section 3.
 - `orch` runs the real `claude` program with your login. No API key, no Agent SDK. Rules are in `01-architecture.md`, section 5.
@@ -113,7 +113,7 @@ Rules:
 
 ## 6. The prompt form
 
-A Huh form with three pages and a preview. It runs standalone in M1 (`orch task new`) and inside the TUI in M2.
+The form is one page inside the TUI with a summary and a command preview (see `05-tui-design.md`, section 9). `orch task new` opens the app on the form and exits when you are done. The fields below are the same; the pages became sections of one page.
 
 **Page 1 — Prompt**
 

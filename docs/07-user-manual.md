@@ -54,20 +54,22 @@ Run:
 orch task new
 ```
 
-A form opens with three pages.
+The form opens inside the app, on one page. Fields that do not apply are hidden until you need them.
 
-1. **Prompt.** Write a title and the prompt. Press `ctrl+e` to write the prompt in your editor.
-2. **How to run.** Choose project, model, effort, permissions, allowed tools, git worktree and start mode.
-3. **When.** Choose "Save only", "Run now", "Once at a date and time" or "Repeat".
+- **Start from.** (New tasks, when you have templates.) Pick a saved prompt, or Blank.
+- **Title** and **Prompt.** Press `ctrl+e` to write the prompt in your editor. Press `ctrl+o` to ask Claude to improve it (uses a little quota). Press `ctrl+o` again to get your own text back.
+- **Project, Model, Effort, Permissions, Allowed tools, Git worktree.** Pick with `←` `→`. When you change the project, the model, effort and permissions you did not touch move to that project's settings.
+- **When.** Save only, Run now, Once, or Repeat. Once asks for a date and time. Repeat asks for every day, weekdays, every week (with the day) or your own cron line, then the time. "If missed" says what to do with a run that was missed because the machine was off.
 
-The last page shows the exact `claude` command. Choose Save to write the task. Move between fields with `tab` and `shift+tab`. Press `esc` or `ctrl+c` to cancel.
+On a wide window (120 columns or more) a Summary panel shows the task in plain words, the next run time, and the exact `claude` command. Move between fields with `tab` and `shift+tab` (or `↑` `↓`). Go to `[ Save ]` and press `enter`. Press `esc` or `ctrl+c` to cancel. If you changed something, `esc` asks first: press `esc` again to discard.
+
+If Save finds a problem, the cursor jumps to the field to fix and the bottom line says what is wrong.
 
 Choices explained:
 
-- **Permissions.** `manual` asks you for everything. `acceptEdits` allows file edits. `dontAsk` never asks and refuses anything not in the allowed tools. `plan` only plans.
-- **Allowed tools.** Presets: None, Read only, Read and edit, Read edit and git. Or write your own list, for example `Read,Grep,Bash(git *)`.
+- **Permissions.** Ask for everything: Claude asks before it edits or runs anything. Edits allowed: Claude may edit files and asks before other actions. Automatic: Claude's auto mode decides. Never ask: anything that needs approval is refused. Plan only: Claude only plans.
+- **Allowed tools.** Presets: None, Read only, Read and edit, Read edit and git. Or Custom, for example `Read,Grep,Bash(git *)`.
 - **Git worktree.** Yes means each session works in its own git worktree, so it does not touch your files.
-- **Start.** `new` starts a clean session each time. `resume` continues the last session of the task. `fork` copies the last session into a new one.
 
 Two checks stop a bad save:
 
@@ -147,7 +149,7 @@ Keys:
 | `↑ ↓` or `j k` | Move |
 | `w` | Watch: full-screen live output. `f` follow, `esc` back |
 | `x` | Stop a session. A popup asks first. The default is No |
-| `n` | New task form (look only). `←` `→` change a value, `enter` next step |
+| `n` | New task form |
 | `tab` | Tasks: move between the task list and its sessions |
 | `→` or `l` | Tasks, narrow window: open the sessions page |
 | `s` | Tasks: cycle scope (All, Scheduled, Active, Done) |
@@ -178,7 +180,7 @@ Keys that act on real data:
 | `r` | Run the task now |
 | `f` | Tasks: run again as a fork of the selected session |
 | `x` | Stop the session (asks first) |
-| `n` / `e` | New task / edit task. The form opens in your terminal and `orch` returns when you finish. |
+| `n` / `e` | New task / edit task. The form opens in the app. |
 | `d` | Tasks: mark the task done, or not done |
 | `w` | Watch the live output full screen |
 
@@ -213,9 +215,9 @@ Rules:
 
 ## 9d. Templates and prompt improvement
 
-`orch template init` writes two starter prompts (`morning-brief`, `weekly-review`) into `~/.config/orch/templates/`. Any `*.md` file there is a template. `orch task new` asks which one to start from.
+`orch template init` writes two starter prompts (`morning-brief`, `weekly-review`) into `~/.config/orch/templates/`. Any `*.md` file there is a template. The first field of the form, "Start from", lists them.
 
-On page 1 of the form, "Improve this prompt with Claude first?" sends your draft to `claude -p` (uses a little quota). You see the result and choose to keep it or not.
+In the form, `ctrl+o` sends your draft to `claude -p` (uses a little quota) and puts the result in the prompt box. Press `ctrl+o` again to get your own text back.
 
 ## 9e. Calendar, Learn and the vault (optional)
 
@@ -227,7 +229,11 @@ vault:
   write: false      # writes are off until you set true
 ```
 
-- **Calendar** tab: the next 7 days of scheduled runs, plus tasks that have a `📅 date` in daily notes and track notes. Wide window: a 7-column grid. Narrow window: a day list.
+- **Calendar** tab: two views. Press `v` to switch.
+  - **Month.** A grid of the month. Each day is a tile. The more items a day has, the stronger the tile color. Under the number you see the counts: `◆` planned runs, `○` vault tasks (red when overdue), `✓` runs that finished, `✗` runs that failed. On a tall window each tile also lists its first items. The selected day is framed, and its full list is in the Day panel (wide window) or under the grid (narrow window).
+  - **List.** Days in order, each with its items, time and "in 11h". `enter` on an item opens its task.
+  - Keys: `←` `↑` `↓` `→` move by day or week, `,` and `.` (or `pgup` `pgdn`) change month, `t` goes to today, `enter` in the month view opens the list at that day, and `n` starts a new task for the selected day.
+  - Planned runs come from your cron lines. Finished runs come from your sessions. Dated tasks come from the vault, if you turned it on.
 - **Learn** tab: notes in `00 Home/08 Life Planning/Tracks/` with a `track:` and a `next:` field. `enter` starts a session in the vault folder. The first prompt is the `next` text. The task file is saved in orch's own folder, not in the vault.
 - `orch vault ls` lists open task lines and shows soft warnings (more than 3 items today, more than 2 active tracks).
 - `orch vault add "text" --due 2026-12-20` adds one line under `## 🎯 Plan` in today's note. `orch vault done 3` ticks line 3 of `orch vault ls`. Both need `vault.write: true` and change one line only.
@@ -246,7 +252,6 @@ examples/run.sh run T1       # starts one tiny haiku session (uses a little quot
 
 ## 9. Not built yet
 
-- The embedded form inside the app: `n` and `e` open the form as a normal screen and return.
 - A one-click morning brief on a schedule: create a task from the `morning-brief` template and give it a schedule.
 - `.ics` export, hooks, agent-to-agent messaging (M5).
 

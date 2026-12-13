@@ -197,14 +197,24 @@ A destructive popup is never confirmed by `enter` alone on the dangerous choice.
 
 ## 9. The prompt form
 
-- A Huh form with three steps and a preview (see `04-implementation-plan.md`, section 6). The title shows "step 2 of 3".
-- Every field has a one-line plain description under it. Defaults come from the project. The last used project, model and effort are remembered.
-- Errors show beside the field, not in a popup. A field with an error blocks the next step.
-- `esc` asks "Discard changes?" only if you typed something.
-- The prompt box is 8 lines. `ctrl+e` opens your editor for long prompts. `orch` picks the editor in this order: `editor` in config, `$VISUAL`, `$EDITOR`, then `vi`. It passes the choice to Huh itself, so the result is the same on macOS and Linux.
-- Theme: start with `huh.ThemeBase16`. It uses the terminal's own 16 colors, so it matches on any system. In milestone M2, replace it with a theme built from our tokens, after reading the source of `huh.ThemeCharm` (the field names of `huh.Styles` were not in the docs I could read).
-- `ACCESSIBLE=1` turns on Huh's accessible mode: plain prompts without the TUI, for screen readers.
-- Long prompts are saved as the task body. Nothing is lost if you cancel the form after `ctrl+e`: the editor text is kept in memory until you leave the form.
+- One page inside the app, not three steps. Fields that do not apply are hidden: model name appears for "Other…", the date field for "Once", the time and day fields for "Repeat".
+- Choices are drawn as radio buttons (`● Quick  ○ Balanced`) when they all fit on the line, and as `‹ Balanced ›  3 of 6` when they do not. Text fields are filled boxes (in `[ ]` without color). The prompt has a bar at its left edge.
+- The label column is 14 wide. The focused field shows its label in the accent color and a one-line plain description under it. The description follows the chosen option, for example the permission words in section 4.
+- Defaults come from the project. When you change the project, the model, effort and permissions that you did not touch follow the new project.
+- A wide window (120 columns or more) shows a Summary panel: the task in plain words, the next run time, any problem, and the exact `claude` command.
+- Save checks everything. On a problem the cursor jumps to the field and the bottom line says what to fix. It never opens a popup.
+- `esc` and `ctrl+c` cancel. With unsaved changes, the first press asks "Discard this task?" and a second `esc` discards. The footer shows the keys of the focused field.
+- `ctrl+e` opens your editor on the prompt (`editor` in config, then `$VISUAL`, then `$EDITOR`, then `vi`). `ctrl+o` asks Claude to improve the prompt and `ctrl+o` again gives your text back.
+- Built on the Bubbles text area for the prompt and a small one-line editor for the other fields. Colors come from the theme tokens.
+
+## 9b. The calendar
+
+- Two views, switched with `v`: Month and List. The selected day is kept when you switch.
+- **Month.** A grid of day tiles, Monday first. The tile background is a heat color: 1, 2, 3 or 4+ items give four steps from faint to strong. The steps are the theme background mixed with the accent, and each step keeps the text readable (checked for all 24 themes). Without a known background (terminal colors) the tiles have no heat color and the counts carry the meaning.
+- Each tile shows the day number and counts with symbols, so color is never the only signal: `◆` planned runs, `○` vault tasks, `✓` runs that finished, `✗` runs that failed. Overdue vault tasks are red. On a tall window a tile also lists its first items. Today has a `●` after the number. The selected day has a frame.
+- The wide layout has the grid on the left and a Day panel on the right. The narrow layout has the day list under the grid.
+- **List.** Days in order, each with a heat tile, the date, "today", "in 3 days" and a summary line. Items show the time, a symbol, the title and how long until the run or how it ended. Days with nothing are skipped.
+- Past days show what really ran (from the sessions). Planned runs from cron lines are only shown from now on.
 
 ## 10. Screens
 
@@ -442,6 +452,5 @@ You review it in these cases, and every one must look right:
 ## 14. Things I did not verify
 
 - **Popups over the screen.** Lip Gloss v2 may have a layer or compositor for drawing a popup over other content. I did not confirm it. If it is missing, a popup replaces the screen content with the popup centered. It looks nearly the same.
-- **A custom Huh theme.** See section 9. `ThemeBase16` is the safe start.
 - **Terminal behavior on macOS and Ubuntu.** I have only your Ghostty on Omarchy. The terminal claims in `06-platforms.md` come from general knowledge. The M0b checklist tests them.
 - **ANSI palette contrast.** In fallback mode the 16 colors belong to your terminal theme. `orch` cannot lift them. Most themes are fine, but a bad theme can have low-contrast colors.
