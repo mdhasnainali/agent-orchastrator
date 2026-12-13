@@ -1,0 +1,180 @@
+# 07 — User manual
+
+This manual covers what works today: milestone M1 (commands) and M0b (the look prototype, `orch demo`). The real full-screen app (M2) and the scheduler (M3) are not built yet. When they are, this file grows.
+
+`orch` is a task manager for Claude Code. You save a task: a prompt, a model, an effort level. You run it. `orch` starts a Claude Code background session. You can list, read, attach to and stop every session of the task.
+
+`orch` keeps only the task and a list of session ids. Claude keeps the chat. `orch` uses your own `claude` login. It needs no API key.
+
+## 1. Install
+
+You need Go and the `claude` program. Run these in the project folder:
+
+```
+go build -o ~/.local/bin/orch ./cmd/orch
+orch doctor
+```
+
+`orch doctor` checks your setup. It prints `ok`, `warn` or `FAIL` for each item. Fix every `FAIL` first.
+
+## 2. First setup
+
+Create `~/.config/orch/config.yaml`. The only required part is one project:
+
+```yaml
+projects:
+  myapp:
+    path: ~/code/myapp
+    model: sonnet        # default for new tasks in this project
+    effort: high
+    permission: acceptEdits
+```
+
+A project is a name for a folder. Claude runs inside that folder.
+
+Open `claude` once in each project folder and accept the trust question. Without this, `claude --bg` stops with `Workspace not trusted`.
+
+Other settings you may change (all are optional):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `tasks_dir` | `~/.local/share/orch/tasks` | Where task files live. It can be a folder in your Obsidian vault. |
+| `max_live_sessions` | 3 | `orch run` refuses to start when this many sessions are working or blocked. |
+| `models` | fable, opus, sonnet, haiku | Choices in the form. "custom…" is always there. |
+| `allow_bypass_permissions` | false | Shows `bypassPermissions` in the form. |
+| `claude_path` | empty | Full path to `claude`. Empty means find it on `PATH`. |
+
+If `XDG_CONFIG_HOME` or `XDG_DATA_HOME` is set, `orch` uses it.
+
+## 3. Your first task
+
+Run:
+
+```
+orch task new
+```
+
+A form opens with three pages.
+
+1. **Prompt.** Write a title and the prompt. Press `ctrl+e` to write the prompt in your editor.
+2. **How to run.** Choose project, model, effort, permissions, allowed tools, git worktree and start mode.
+3. **When.** Choose "Save only", "Run now", "Once at a date and time" or "Repeat".
+
+The last page shows the exact `claude` command. Choose Save to write the task. Move between fields with `tab` and `shift+tab`. Press `esc` or `ctrl+c` to cancel.
+
+Choices explained:
+
+- **Permissions.** `manual` asks you for everything. `acceptEdits` allows file edits. `dontAsk` never asks and refuses anything not in the allowed tools. `plan` only plans.
+- **Allowed tools.** Presets: None, Read only, Read and edit, Read edit and git. Or write your own list, for example `Read,Grep,Bash(git *)`.
+- **Git worktree.** Yes means each session works in its own git worktree, so it does not touch your files.
+- **Start.** `new` starts a clean session each time. `resume` continues the last session of the task. `fork` copies the last session into a new one.
+
+Two checks stop a bad save:
+
+- `dontAsk` with no allowed tools is refused. Claude could do nothing.
+- A bad cron line is refused.
+
+## 4. Run a task and look at it
+
+```
+orch run T1               # start a background session now
+orch sessions T1          # list every session of the task, with its state
+orch logs T1              # recent output of the latest session
+orch logs T1 2            # recent output of run 2
+orch open T1              # attach to the latest session
+orch open T1 2            # attach to run 2
+orch stop T1              # stop the latest session
+```
+
+Each `orch run` makes a new session. Run the task three times and `orch sessions T1` shows three rows.
+
+States you will see: `working`, `blocked` (waiting for you), `done`, `failed`, `stopped`, and `chat only`. `chat only` means Claude no longer lists the session. `orch open` then runs `claude --resume` and shows the old chat. If Claude already deleted it, Claude says so.
+
+`orch open` hands your terminal to `claude`. When `claude` exits, `orch` exits. Check Claude's help for how to detach.
+
+## 5. Other commands
+
+| Command | What it does |
+|---|---|
+| `orch task ls` | All tasks, with the number of sessions. A broken file shows as an `ERROR` row. |
+| `orch task edit T1` | Open the form for an existing task. |
+| `orch ls` | Every Claude session on this machine, with the task that started it. A `-` means you started it by hand. |
+| `orch doctor` | Check `claude`, login, config, projects and the 30-day chat cleanup. |
+
+## 6. The files
+
+A task is one Markdown file, for example `~/.local/share/orch/tasks/t1-fix-flaky-test.md`. The settings are at the top. The prompt is the body. You can edit it by hand in any editor. The format is in `04-implementation-plan.md`, section 4.
+
+Next to it is `T1.runs.jsonl`. One line per run. It holds ids only, never chat text. Do not edit it. `orch` uses it to find the sessions of a task.
+
+`orch` rewrites a task file when you save the form. It can drop comments you wrote in the settings part.
+
+## 7. Safety rules
+
+- `orch` removes `ANTHROPIC_API_KEY` from every `claude` it starts. Your subscription is used, not your API account.
+- `orch` never reads your login token.
+- `orch` never runs a shell. A prompt cannot run a command.
+- A prompt over 100 KB is refused.
+- Do not use `orch` to run many agents in parallel. Anthropic's limits assume ordinary personal use.
+
+## 8. Problems
+
+| Message | What to do |
+|---|---|
+| `Workspace not trusted` | Run `claude` once in that project folder. Accept the question. |
+| `project "x" is not in config.yaml` | Add the project to `config.yaml`, or edit the task. |
+| `N sessions are already working or blocked` | Wait, or stop one with `orch stop`. Or raise `max_live_sessions`. |
+| `the base session is still working` | The task has `start: resume`. Use `fork` or wait. |
+| `session started, but it is not in claude agents --json` | The session exists but `orch` could not find it. Run `orch ls` to check. The `claude` output may have changed. |
+| `no task "T9"` | Check `orch task ls`. |
+
+## 9a. The look prototype: `orch demo`
+
+`orch demo` opens the full-screen app with **fake data**. Nothing in it is real and it never runs `claude`. Use it to judge the look and tell me what to change.
+
+```
+orch demo            # the screens with fake tasks
+orch demo --empty    # the empty state
+NO_COLOR=1 orch demo
+ORCH_ICONS=ascii orch demo
+```
+
+Keys:
+
+| Key | Action |
+|---|---|
+| `1` to `4`, `[` `]` | Switch tab: Home, Tasks, Calendar, Learn |
+| `↑ ↓` or `j k` | Move |
+| `w` | Watch: full-screen live output. `f` follow, `esc` back |
+| `x` | Stop a session. A popup asks first. The default is No |
+| `n` | New task form (look only). `←` `→` change a value, `enter` next step |
+| `tab` | Tasks: move between the task list and its sessions |
+| `→` or `l` | Tasks, narrow window: open the sessions page |
+| `s` | Tasks: cycle scope (All, Scheduled, Active, Done) |
+| `/` | Filter. `esc` clears it |
+| `?` | All keys |
+| `ctrl+p` | Command palette. Type to filter |
+| `b` | Demo only: show the scheduler banner, then the error banner |
+| `q` | Quit |
+
+The colors come from your Omarchy theme (`~/.local/state/omarchy/current/theme/colors.toml`). Switch the theme and the demo changes within a second. Without Omarchy it uses your terminal's 16 colors. With `NO_COLOR` set it uses no color.
+
+The window must be at least 60×16. Below 100 columns you get one pane.
+
+Review list: see `05-tui-design.md`, section 13.
+
+## 9. Not built yet
+
+- The real full-screen app: `orch` alone does nothing yet. Only `orch demo` (fake data) exists. Real data comes in M2.
+- Scheduling. The form saves the schedule, but nothing starts it until M3.
+- Notifications, templates, "optimize prompt", Calendar and Learn tabs.
+
+## 10. Check it yourself (first real run)
+
+I could not run a real Claude session here, because a test must not use your quota. Do this once:
+
+1. `orch doctor`
+2. `orch task new`, with a tiny prompt such as "say hi and stop", model `haiku`, effort `low`, choose "Run now".
+3. `orch sessions T1`, then `orch logs T1`, then `orch open T1`.
+
+The plan lists open questions about `claude --bg` in `04-implementation-plan.md`, section 11 (M0). If a step fails, send me the error text.
