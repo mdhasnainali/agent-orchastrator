@@ -79,6 +79,7 @@ func root() *cobra.Command {
 		&cobra.Command{Use: "ls", Short: "List all Claude sessions, joined to tasks", Args: cobra.NoArgs, RunE: lsAll},
 		demoCmd(),
 		daemonCmd(),
+		templateCmd(),
 		&cobra.Command{Use: "doctor", Short: "Check the setup", Args: cobra.NoArgs, RunE: doctor},
 	)
 	return cmd
@@ -124,4 +125,21 @@ func openTUI() error {
 	}
 	_, err = tea.NewProgram(tui.NewLive(tui.Live{R: r, Self: self})).Run()
 	return err
+}
+
+func templateCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "template", Short: "List saved prompts", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		fmt.Println("Templates in", config.TemplatesDir())
+		for _, n := range config.Templates() {
+			fmt.Println(" ", n)
+		}
+		return nil
+	}}
+	cmd.AddCommand(&cobra.Command{Use: "init", Short: "Write the default templates (morning-brief, weekly-review)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			written, err := config.InstallDefaultTemplates()
+			fmt.Println("written:", written)
+			return err
+		}})
+	return cmd
 }
