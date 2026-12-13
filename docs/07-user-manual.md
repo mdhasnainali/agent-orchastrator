@@ -40,7 +40,7 @@ Other settings you may change (all are optional):
 |---|---|---|
 | `tasks_dir` | `~/.local/share/orch/tasks` | Where task files live. It can be a folder in your Obsidian vault. |
 | `max_live_sessions` | 3 | `orch run` refuses to start when this many sessions are working or blocked. |
-| `models` | fable, opus, sonnet, haiku | Choices in the form. "custom…" is always there. |
+| `models` | `fable`, `opus`, `sonnet`, `haiku`, `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` | Models in the form. An alias (`opus`) always means the newest model of that family. A full name (`claude-opus-4-8`) is one fixed version. Add older versions here as full names. "Other…" is always there. |
 | `allow_bypass_permissions` | false | Shows `bypassPermissions` in the form. |
 | `claude_path` | empty | Full path to `claude`. Empty means find it on `PATH`. |
 
@@ -58,18 +58,20 @@ The form opens inside the app, on one page. Fields that do not apply are hidden 
 
 - **Start from.** (New tasks, when you have templates.) Pick a saved prompt, or Blank.
 - **Title** and **Prompt.** Press `ctrl+e` to write the prompt in your editor. Press `ctrl+o` to ask Claude to improve it (uses a little quota). Press `ctrl+o` again to get your own text back.
-- **Project, Model, Effort, Permissions, Allowed tools, Git worktree.** Pick with `←` `→`. When you change the project, the model, effort and permissions you did not touch move to that project's settings.
+- **Project, Model, Effort, Permission, Allowed tools, Git worktree.** Pick with `←` `→`. When you change the project, the model, effort and permission you did not touch move to that project's settings.
 - **When.** Save only, Run now, Once, or Repeat. Once asks for a date and time. Repeat asks for every day, weekdays, every week (with the day) or your own cron line, then the time. "If missed" says what to do with a run that was missed because the machine was off.
 
 On a wide window (120 columns or more) a Summary panel shows the task in plain words, the next run time, and the exact `claude` command. Move between fields with `tab` and `shift+tab` (or `↑` `↓`). Go to `[ Save ]` and press `enter`. Press `esc` or `ctrl+c` to cancel. If you changed something, `esc` asks first: press `esc` again to discard.
 
 If Save finds a problem, the cursor jumps to the field to fix and the bottom line says what is wrong.
 
-Choices explained:
+Choices use Claude's own words:
 
-- **Permissions.** Ask for everything: Claude asks before it edits or runs anything. Edits allowed: Claude may edit files and asks before other actions. Automatic: Claude's auto mode decides. Never ask: anything that needs approval is refused. Plan only: Claude only plans.
-- **Allowed tools.** Presets: None, Read only, Read and edit, Read edit and git. Or Custom, for example `Read,Grep,Bash(git *)`.
-- **Git worktree.** Yes means each session works in its own git worktree, so it does not touch your files.
+- **Model and Version.** Model is the family: Fable, Opus, Sonnet or Haiku. Version lists "latest" and each fixed version from the `models` setting, for example `5.5` and `4.8`. "latest" passes the alias (`--model opus`): Claude Code picks the newest Opus, so it changes when a new version comes out. A fixed version passes the full name (`--model claude-opus-5-5`), so a task you repeat always uses the same model. The line under the field shows exactly what is passed. "Default" passes nothing, so Claude Code uses its own setting.
+- **Effort.** `low`, `medium`, `high`, `xhigh`, `max`. Higher thinks longer, is slower and uses more of your limit. "Default" passes nothing.
+- **Permission.** The `--permission-mode` values. `manual`: Claude asks before it edits a file or runs a command. `acceptEdits`: edits are allowed, other actions still ask. `auto`: Claude's auto mode decides. `dontAsk`: Claude never asks, and an action that needs approval is refused, so tick the tools it may use. `plan`: Claude only makes a plan. `bypassPermissions` (only if `allow_bypass_permissions` is true): no checks at all.
+- **Allowed tools.** Tick the tools that Claude may use without asking. These are the names for `claude --allowedTools`: `Read`, `Grep`, `Glob`, `Edit`, `Write`, `Bash(git *)` and `WebFetch`. Move with `←` `→` and tick with `space`. A new task starts with `Read`, `Grep` and `Glob`. "More tools" takes any other name or pattern, for example `Bash(npm test)`, separated by commas.
+- **Git worktree.** Yes: Claude makes a git worktree for the task, a separate copy of the project on its own branch. Your files stay untouched. When the session is done, you review the branch and merge it yourself; `orch` does not merge for you. No: Claude works in the project folder itself and may change your files.
 
 Two checks stop a bad save:
 

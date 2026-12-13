@@ -108,20 +108,20 @@ Five Omarchy themes are light (catppuccin-latte, flexoki-light, lupine, rose-pin
 
 The symbol in a task row is the live session's state. With no live session it is `◆` for a scheduled task, `○` for a task to do, and a muted `✓` for a done task. All symbols are common Unicode shapes with one cell of width. I avoided emoji and Nerd Font icons. `icons: unicode` is the default. `icons: ascii` uses the ASCII column. `icons: nerd` is optional (Omarchy has JetBrainsMono Nerd Font, but macOS and Ubuntu do not by default).
 
-**Plain words for settings.** The form and the detail pane show these words. The real value is shown small beside it, so you can learn it.
+**Settings use Claude's own words.** The form and the detail pane show the real values, so you learn what `claude` receives. A short plain line under the focused field explains the choice.
 
-| Setting | Shown as |
-|---|---|
-| Effort `low` / `medium` / `high` / `xhigh` / `max` | Quick / Balanced / Thorough / Very thorough / Maximum. Note: "Higher is slower and uses more of your limit." |
-| Permission `manual` | Ask for everything: Claude asks before it edits or runs anything. |
-| `acceptEdits` | Edits allowed: Claude may edit files. It asks before other actions. |
-| `auto` | Automatic: Claude's auto mode decides what needs a check. |
-| `dontAsk` | Never ask: anything that needs approval is refused. Good for scheduled tasks. |
-| `plan` | Plan only: Claude makes a plan and does not change files. |
-| `bypassPermissions` | No checks: only for sandboxes. Hidden unless you enable it. |
-| Allowed tools: Read only | `Read`, `Grep`, `Glob`: Claude may look at files and search. |
-| Allowed tools: Read and edit | Adds `Edit` and `Write`. |
-| Allowed tools: Read, edit and git | Adds `Bash(git *)`: git commands only. |
+| Setting | Shown as | Plain line |
+|---|---|---|
+| Model, Version | Two rows. Model is the family (Fable, Opus, Sonnet, Haiku, Default, Other…). Version is "latest" (the alias, for example `opus`) or a fixed version such as `5.5` (`claude-opus-5-5`). The line under the field shows the exact `--model` value. | An alias is always the newest model of that family and changes when a new version comes out. A fixed version never changes. |
+| Effort | `low` `medium` `high` `xhigh` `max`, and Default | Higher thinks longer, is slower and uses more of your limit. |
+| Permission `manual` | `manual` | Claude asks before it edits a file or runs a command. |
+| `acceptEdits` | `acceptEdits` | Claude edits files without asking. It still asks before other actions. |
+| `auto` | `auto` | Claude's auto mode decides which actions need a check. |
+| `dontAsk` | `dontAsk` | Claude never asks. An action that needs approval is refused. Good for scheduled tasks, with allowed tools. |
+| `plan` | `plan` | Claude only makes a plan. It does not change files. |
+| `bypassPermissions` | `bypassPermissions` | No checks at all. Only for sandboxes. Hidden unless you enable it. |
+| Allowed tools | Check boxes with the tool names: `Read` `Grep` `Glob` `Edit` `Write` `Bash(git *)` `WebFetch`, and a "More tools" line for any other name | Tools that run without asking. These are the names for `--allowedTools`. |
+| Git worktree | Yes / No | Yes: a separate copy of the project on its own branch. You review and merge it. No: Claude works in the project folder. |
 
 **Task status words:** To do, In progress, In review, Done.
 
@@ -198,7 +198,7 @@ A destructive popup is never confirmed by `enter` alone on the dangerous choice.
 ## 9. The prompt form
 
 - One page inside the app, not three steps. Fields that do not apply are hidden: model name appears for "Other…", the date field for "Once", the time and day fields for "Repeat".
-- Choices are drawn as radio buttons (`● Quick  ○ Balanced`) when they all fit on the line, and as `‹ Balanced ›  3 of 6` when they do not. Text fields are filled boxes (in `[ ]` without color). The prompt has a bar at its left edge.
+- Choices are drawn as radio buttons (`● medium  ○ high`) when they all fit on the line, and as `‹ high ›  3 of 6` when they do not. Allowed tools are check boxes (`[✓] Read  [ ] Edit`) ticked with `space`. Text fields are filled boxes (in `[ ]` without color). The prompt has a bar at its left edge.
 - The label column is 14 wide. The focused field shows its label in the accent color and a one-line plain description under it. The description follows the chosen option, for example the permission words in section 4.
 - Defaults come from the project. When you change the project, the model, effort and permissions that you did not touch follow the new project.
 - A wide window (120 columns or more) shows a Summary panel: the task in plain words, the next run time, any problem, and the exact `claude` command.
@@ -300,8 +300,8 @@ Widths are real. These are drawings, not the final look. In the real UI, `[Home 
 ╭─ Tasks · 5 ────────────────────╮╭─ T12 · Fix flaky test ─────────────────────────────────────╮
 │ ▌▲ T12 Fix flaky test       ×3 ││ ▲ Needs you · permission prompt · 12m                      │
 │  ● T14 Add retry to client  ×1 ││                                                            │
-│  ✓ T09 Rename config keys   ×2 ││ PROJECT   previa-api          MODEL    sonnet              │
-│  ◆ T20 Morning brief        ×9 ││ ACCESS    Edits allowed       EFFORT   high                │
+│  ✓ T09 Rename config keys   ×2 ││ PROJECT   previa-api          MODEL    claude-sonnet-5-5   │
+│  ◆ T20 Morning brief        ×9 ││ PERMISSION acceptEdits        EFFORT   high                │
 │  ◆ T22 Backup check         ×4 ││ SCHEDULE  none                NEXT RUN —                   │
 │                                ││                                                            │
 │                                ││ PROMPT                                                     │
@@ -350,33 +350,26 @@ Widths are real. These are drawings, not the final look. In the real UI, `[Home 
 
 ```
 
-**New task, step 2**
+**New task (the "How it runs" part)**
 
 ```
-╭─ New task · step 2 of 3 · How to run ────────────────────────────────────╮
-│                                                                          │
-│  Project         ‹ previa-api ›                                          │
-│                  Where Claude works.                                     │
-│                                                                          │
-│  Model           ‹ sonnet ›                                              │
-│                  fable · opus · sonnet · haiku · custom                  │
-│                                                                          │
-│  Effort          ‹ high ›                                                │
-│                  Thorough. Slower, and uses more of your limit.          │
-│                                                                          │
-│  Permissions     ‹ Edits allowed ›                                       │
-│                  Claude may edit files. It asks before other actions.    │
-│                                                                          │
-│  Allowed tools   ‹ Read, edit and git ›                                  │
-│                  Runs without asking. Presets, or your own list.         │
-│                                                                          │
-│  Git worktree    ‹ Yes ›                                                 │
-│                  Keeps this task's changes apart from your work.         │
-│                                                                          │
-│  Start           ‹ New session ›                                         │
-│                  New, or resume or fork an earlier session.              │
+╭─ New task ───────────────────────────────────────────────────────────────╮
+│ ── How it runs ───────────────────────────────────────────────────────── │
+│ ▌Project        ● previa-api  ○ infra  ○ vault                           │
+│                 ~/work/previa-api                                        │
+│  Model          ○ Default  ○ Fable  ○ Opus  ● Sonnet  ○ Haiku  ○ Other…  │
+│  Version        ● latest  ○ 5.5                                          │
+│  Effort         ○ Default  ○ low  ○ medium  ● high  ○ xhigh  ○ max       │
+│  Permission     ○ manual  ● acceptEdits  ○ auto  ○ dontAsk  ○ plan       │
+│  Allowed tools  [✓] Read  [✓] Grep  [✓] Glob  [ ] Edit  [ ] Write        │
+│                 [ ] Bash(git *)  [ ] WebFetch                            │
+│  More tools     Bash(npm test), …                                        │
+│  Git worktree   ● Yes  ○ No                                              │
+│                 Claude makes a git worktree for this task: its own copy  │
+│                 of the project, on its own branch. Your files stay       │
+│                 untouched. When it is done, review and merge the branch. │
 ╰──────────────────────────────────────────────────────────────────────────╯
- ←/→ change   tab next field   esc back   ⏎ continue
+ tab next field   ←→ change   esc cancel
 ```
 
 **Command palette, and a confirmation**
