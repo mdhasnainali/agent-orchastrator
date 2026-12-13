@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -49,7 +50,7 @@ func (a *App) homeLines(iw int, focused bool) (lines []string, sel int) {
 		if len(lines) > 0 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, a.p.Muted(fmt.Sprintf("%s · %d", sec, len(idx))))
+		lines = append(lines, a.p.Fg(a.sectionColor(sec)).Bold(true).Render(fmt.Sprintf("%s · %d", sec, len(idx))))
 		for _, i := range idx {
 			r := rows[i]
 			t := a.tasks[r.Task]
@@ -72,7 +73,7 @@ func (a *App) homeLines(iw int, focused bool) (lines []string, sel int) {
 			tw := max(iw-3-infoW-whenW-ageW, 8)
 			_, _, c := a.p.Badge(state)
 			text := func(s bool) string {
-				return a.p.Seg(plainFit(t.ID+" "+t.Title, tw-1)+" ", a.p.T.Text, s, s) +
+				return a.p.Seg(t.ID+" ", a.p.T.Secondary, true, s) + a.p.Seg(plainFit(t.Title, tw-2-len(t.ID))+" ", a.p.T.Text, s, s) +
 					a.p.Seg(plainFit(r.Info, infoW), c, false, s) +
 					a.p.Seg(plainFit(when, whenW), a.p.T.TextMuted, false, s) +
 					a.p.Seg(fmt.Sprintf("%*s", ageW, age), a.p.T.TextMuted, false, s)
@@ -125,7 +126,7 @@ func (a *App) preview(iw, h int) (string, []string) {
 	t := a.tasks[r.Task]
 	if r.Sess < 0 {
 		lines := []string{a.p.Fg(a.p.T.Info).Bold(true).Render("◆ Scheduled") + a.p.Muted(" · next run "+t.Next),
-			a.p.Muted(t.Model + " · " + t.Effort + " · " + t.Project), a.p.Muted(strings.Repeat("─", iw))}
+			a.p.Fg(a.p.T.Secondary).Render(t.Model) + a.p.Muted(" · ") + a.p.Fg(a.p.T.Working).Render(t.Effort) + a.p.Muted(" · ") + a.p.Fg(a.p.T.Info).Render(t.Project), a.p.Muted(strings.Repeat("─", iw))}
 		for _, l := range strings.Split(ansi.Wrap(t.Prompt, iw, ""), "\n") {
 			lines = append(lines, a.p.Plain(l))
 		}
@@ -145,7 +146,7 @@ func (a *App) sessionHead(t Task, s Sess, iw, h int, withLog bool) []string {
 	if s.Why != "" {
 		head += a.p.Muted(" · " + s.Why)
 	}
-	lines := []string{head, a.p.Muted(t.Model + " · " + t.Effort + " · " + t.Project), a.p.Muted(strings.Repeat("─", iw))}
+	lines := []string{head, a.p.Fg(a.p.T.Secondary).Render(t.Model) + a.p.Muted(" · ") + a.p.Fg(a.p.T.Working).Render(t.Effort) + a.p.Muted(" · ") + a.p.Fg(a.p.T.Info).Render(t.Project), a.p.Muted(strings.Repeat("─", iw))}
 	if !withLog {
 		return lines
 	}
@@ -158,7 +159,7 @@ func (a *App) sessionHead(t Task, s Sess, iw, h int, withLog bool) []string {
 		log = log[len(log)-room:]
 	}
 	for _, l := range log {
-		lines = append(lines, a.p.Plain(l))
+		lines = append(lines, a.logLine(l))
 	}
 	if s.State == ui.Needs {
 		lines = append(lines, "", a.p.Fg(a.p.T.Warn).Render("⏎ attach and answer"))
@@ -174,4 +175,34 @@ func (a *App) emptyView(h int, title string) string {
 		center(a.p.Plain("Press  n  to write your first task.")),
 		center(a.p.Muted("A task is a prompt that Claude can run now or on a schedule.")))
 	return a.p.Panel(title, lines, a.w, h, true)
+}
+
+func (a *App) sectionColor(sec string) color.Color {
+	switch sec {
+	case "NEEDS YOU":
+		return a.p.T.Warn
+	case "RUNNING":
+		return a.p.T.Working
+	case "UPCOMING":
+		return a.p.T.Info
+	case "RECENT":
+		return a.p.T.OK
+	}
+	return a.p.T.Secondary
+}
+
+// logLine colors a line of session output by what it says.
+func (a *App) logLine(l string) string {
+	low := strings.ToLower(l)
+	switch {
+	case strings.Contains(low, "fail"), strings.Contains(low, "error"), strings.Contains(low, "traceback"):
+		return a.p.Fg(a.p.T.Danger).Render(l)
+	case strings.Contains(low, "allow?"), strings.Contains(low, "wants to"), strings.Contains(low, "waiting"):
+		return a.p.Fg(a.p.T.Warn).Render(l)
+	case strings.Contains(low, "passed"), strings.Contains(low, "... ok"), strings.Contains(low, "done"), strings.Contains(low, "success"):
+		return a.p.Fg(a.p.T.OK).Render(l)
+	case strings.HasPrefix(strings.TrimSpace(l), "$"), strings.HasPrefix(l, "  "):
+		return a.p.Fg(a.p.T.Info).Render(l)
+	}
+	return a.p.Plain(l)
 }

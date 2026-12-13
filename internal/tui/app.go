@@ -299,24 +299,24 @@ func (a *App) header() string {
 			tabs = append(tabs, a.p.Muted(label))
 		}
 	}
-	left := " " + a.p.Strong("orch") + "   " + strings.Join(tabs, "  ")
+	left := " " + a.p.Fg(a.p.T.BorderFocus).Bold(true).Render("orch") + "   " + strings.Join(tabs, "  ")
 	var right string
 	if a.mode == mWatch {
 		right = a.p.Muted("watching " + a.tasks[a.watchT].ID)
 	} else {
 		parts := []string{}
 		if needs > 0 {
-			parts = append(parts, fmt.Sprintf("%d needs you", needs))
+			parts = append(parts, a.p.Fg(a.p.T.Warn).Render(fmt.Sprintf("%d needs you", needs)))
 		}
-		parts = append(parts, fmt.Sprintf("%d running", running))
+		parts = append(parts, a.p.Fg(a.p.T.Working).Render(fmt.Sprintf("%d running", running)))
 		dot := a.p.Fg(a.p.T.OK).Render("●")
 		word := "daemon"
 		if a.banner == 1 {
 			dot = a.p.Fg(a.p.T.Warn).Render("▲")
 		}
-		right = a.p.Muted(strings.Join(parts, " · ")+" · "+word+" ") + dot + " "
+		right = strings.Join(parts, a.p.Muted(" · ")) + a.p.Muted(" · "+word+" ") + dot + " "
 		if a.live != nil {
-			right = a.p.Muted(strings.Join(parts, " · ") + " ")
+			right = strings.Join(parts, a.p.Muted(" · ")) + " "
 		}
 	}
 	gap := max(a.w-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
@@ -351,7 +351,7 @@ func (a *App) footer() string {
 		if label == "" {
 			label = h.Desc
 		}
-		parts = append(parts, a.p.Strong(h.Key)+" "+a.p.Muted(label))
+		parts = append(parts, a.p.Fg(a.p.T.BorderFocus).Bold(true).Render(h.Key)+" "+a.p.Muted(label))
 	}
 	left := " " + strings.Join(parts, "   ")
 	right := a.p.Muted("ctrl+p commands ")

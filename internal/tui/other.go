@@ -33,7 +33,7 @@ func (a *App) watchView(h int) string {
 	end := min(off+room, len(log))
 	lines := head
 	for _, l := range log[off:end] {
-		lines = append(lines, a.p.Plain(l))
+		lines = append(lines, a.logLine(l))
 	}
 	return a.p.Panel(title, lines, a.w, h, true)
 }

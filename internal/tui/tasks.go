@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -46,12 +47,8 @@ func (a *App) taskLines(iw int, focused bool) (lines []string, sel int) {
 		tw := max(iw-3-4-len(extra)-2, 8)
 		_, _, c := a.p.Badge(state)
 		text := func(s bool) string {
-			muted := a.p.T.TextMuted
-			if state == ui.Done {
-				muted = a.p.T.TextMuted
-			}
-			return a.p.Seg(plainFit(t.ID+" "+t.Title, tw-1)+" ", a.p.T.Text, s, s) +
-				a.p.Seg(plainFit(extra, len(extra)+2), muted, false, s) +
+			return a.p.Seg(t.ID+" ", a.p.T.Secondary, true, s) + a.p.Seg(plainFit(t.Title, tw-2-len(t.ID))+" ", a.p.T.Text, s, s) +
+				a.p.Seg(plainFit(extra, len(extra)+2), a.p.T.Info, false, s) +
 				a.p.Seg(fmt.Sprintf("×%-3d", t.Count), c, false, s)
 		}
 		if n == cur {
@@ -117,18 +114,18 @@ func (a *App) detailPanel(w, h int, focused bool) string {
 		}
 	}
 	half := iw / 2
-	pair := func(l1, v1, l2, v2 string) string {
-		return ui.Fit(a.p.Muted(fmt.Sprintf("%-10s", l1))+a.p.Plain(v1), half) + a.p.Muted(fmt.Sprintf("%-10s", l2)) + a.p.Plain(v2)
+	pair := func(l1, v1 string, c1 color.Color, l2, v2 string, c2 color.Color) string {
+		return ui.Fit(a.p.Muted(fmt.Sprintf("%-10s", l1))+a.p.Fg(c1).Render(v1), half) + a.p.Muted(fmt.Sprintf("%-10s", l2)) + a.p.Fg(c2).Render(v2)
 	}
 	sched, next := "none", "—"
 	if t.Scheduled {
 		sched, next = t.Schedule, t.Next
 	}
 	lines := []string{head, "",
-		pair("PROJECT", t.Project, "MODEL", t.Model),
-		pair("ACCESS", accessWords[t.Access], "EFFORT", effortWords[t.Effort]+" ("+t.Effort+")"),
-		pair("SCHEDULE", sched, "NEXT RUN", next),
-		"", a.p.Muted("PROMPT"), a.p.Fg(a.p.T.Border).Render("╭" + strings.Repeat("─", iw-2) + "╮")}
+		pair("PROJECT", t.Project, a.p.T.Info, "MODEL", t.Model, a.p.T.Secondary),
+		pair("ACCESS", accessWords[t.Access], a.p.T.OK, "EFFORT", effortWords[t.Effort]+" ("+t.Effort+")", a.p.T.Working),
+		pair("SCHEDULE", sched, a.p.T.Info, "NEXT RUN", next, a.p.T.Info),
+		"", a.p.Fg(a.p.T.Secondary).Bold(true).Render("PROMPT"), a.p.Fg(a.p.T.Border).Render("╭" + strings.Repeat("─", iw-2) + "╮")}
 	for i, l := range strings.Split(ansi.Wrap(t.Prompt, iw-4, ""), "\n") {
 		if i >= 3 {
 			break
@@ -137,7 +134,7 @@ func (a *App) detailPanel(w, h int, focused bool) string {
 	}
 	lines = append(lines, a.p.Fg(a.p.T.Border).Render("╰"+strings.Repeat("─", iw-2)+"╯"), "")
 	hint := "⏎ attach · w watch · f fork"
-	title := a.p.Muted(fmt.Sprintf("SESSIONS · %d", t.Count))
+	title := a.p.Fg(a.p.T.Secondary).Bold(true).Render(fmt.Sprintf("SESSIONS · %d", t.Count))
 	if iw >= 60 {
 		title = ui.Fit(title, iw-len(hint)+0) + a.p.Muted(hint)
 	}
@@ -151,7 +148,7 @@ func (a *App) detailPanel(w, h int, focused bool) string {
 		text := func(sel bool) string {
 			return a.p.Seg(fmt.Sprintf("r%-2d ", s.Run), a.p.T.Text, sel, sel) +
 				a.p.Seg(plainFit(s.When, 17), a.p.T.Text, false, sel) +
-				a.p.Seg(plainFit(s.Trigger, 10), a.p.T.TextMuted, false, sel) +
+				a.p.Seg(plainFit(s.Trigger, 10), a.p.T.Info, false, sel) +
 				a.p.Seg(plainFit(word, 11), sc, false, sel) +
 				a.p.Seg(s.Short, a.p.T.TextMuted, false, sel)
 		}
