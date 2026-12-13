@@ -50,6 +50,11 @@ func live(s claudecli.Session) bool { return s.State == "working" || s.State == 
 
 // Run starts the task as a background session and records it in the runs file.
 func (r Runner) Run(t task.Task, trigger string) (task.Run, error) {
+	return r.RunFrom(t, trigger, "")
+}
+
+// RunFrom is Run, but with fork set to a session id it starts a fork of that session.
+func (r Runner) RunFrom(t task.Task, trigger, fork string) (task.Run, error) {
 	dir, err := r.Dir(t)
 	if err != nil {
 		return task.Run{}, err
@@ -73,6 +78,9 @@ func (r Runner) Run(t task.Task, trigger string) (task.Run, error) {
 		if x.SessionID != "" {
 			base = x.SessionID
 		}
+	}
+	if fork != "" {
+		t.Start, base, t.BaseSession = "fork", fork, ""
 	}
 	for _, s := range sessions {
 		if s.SessionID == base && live(s) && t.Start == "resume" {
