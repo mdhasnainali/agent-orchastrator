@@ -186,13 +186,71 @@ Keys that act on real data:
 
 Sessions you started by hand show their state but no output. Open them in their own terminal.
 
-Not done yet in the real app: linking a hand-started session to a task (`a`), "optimize prompt" (`ctrl+o`), instant reload when you edit a task file (the 2-second refresh picks it up), and the scheduler.
+Press `a` on an Other sessions row to link it to a task. Edits to task files show up at once (a file watcher).
+
+## 9c. The scheduler
+
+A task with a `schedule` (cron line) or `at` (one time) starts by itself while the daemon runs.
+
+```
+orch daemon              # run in the foreground (ctrl+c stops it)
+orch daemon install      # write the service file, with your PATH saved in it
+orch daemon status
+orch daemon uninstall
+```
+
+`orch daemon install` writes `~/.config/systemd/user/orch.service` on Linux, or a LaunchAgent on macOS. It prints the command that starts it. The file makes systemd or launchd kill only the main process, so a restart does not stop your Claude sessions.
+
+Rules:
+
+- The daemon wakes every 30 seconds. Only one daemon can run (a lock file).
+- A run is due when the latest cron tick is newer than the last line of the runs file. `catchup: skip` allows 2 minutes of delay. `catchup: run_once` allows 24 hours.
+- At most `max_live_sessions` sessions work at the same time. A due task waits.
+- A task with `start: resume` is skipped while its base session is working. The skip is written to the runs file.
+- Two failed scheduled runs in a row turn the schedule off and send a notification. Turn it on again in the form.
+- Each day, finished scheduled sessions older than `cleanup_scheduled_after_days` are removed from Claude's list with `claude rm`. The chat stays.
+- When the daemon runs, it sends the notifications. The app sends none.
+
+`orch doctor` shows the scheduler state and checks that `claude` works with the PATH saved in the service file.
+
+## 9d. Templates and prompt improvement
+
+`orch template init` writes two starter prompts (`morning-brief`, `weekly-review`) into `~/.config/orch/templates/`. Any `*.md` file there is a template. `orch task new` asks which one to start from.
+
+On page 1 of the form, "Improve this prompt with Claude first?" sends your draft to `claude -p` (uses a little quota). You see the result and choose to keep it or not.
+
+## 9e. Calendar, Learn and the vault (optional)
+
+Set `vault.path` in `config.yaml` to turn this on. Without it, nothing reads any vault.
+
+```yaml
+vault:
+  path: ~/path/to/your/vault
+  write: false      # writes are off until you set true
+```
+
+- **Calendar** tab: the next 7 days of scheduled runs, plus tasks that have a `📅 date` in daily notes and track notes. Wide window: a 7-column grid. Narrow window: a day list.
+- **Learn** tab: notes in `00 Home/08 Life Planning/Tracks/` with a `track:` and a `next:` field. `enter` starts a session in the vault folder. The first prompt is the `next` text. The task file is saved in orch's own folder, not in the vault.
+- `orch vault ls` lists open task lines and shows soft warnings (more than 3 items today, more than 2 active tracks).
+- `orch vault add "text" --due 2026-12-20` adds one line under `## 🎯 Plan` in today's note. `orch vault done 3` ticks line 3 of `orch vault ls`. Both need `vault.write: true` and change one line only.
+
+The folder names above come from the plan in `03-workflows.md`. Change them in `internal/vault/vault.go` if yours differ.
+
+## 9f. Try it with demo tasks
+
+`examples/run.sh` runs `orch` with a demo config and three demo tasks. It touches nothing outside this folder.
+
+```
+examples/run.sh task ls
+examples/run.sh              # the app
+examples/run.sh run T1       # starts one tiny haiku session (uses a little quota)
+```
 
 ## 9. Not built yet
 
-- The real full-screen app: `orch` alone does nothing yet. Only `orch demo` (fake data) exists. Real data comes in M2.
-- Scheduling. The form saves the schedule, but nothing starts it until M3.
-- Notifications, templates, "optimize prompt", Calendar and Learn tabs.
+- The embedded form inside the app: `n` and `e` open the form as a normal screen and return.
+- A one-click morning brief on a schedule: create a task from the `morning-brief` template and give it a schedule.
+- `.ics` export, hooks, agent-to-agent messaging (M5).
 
 ## 10. Check it yourself (first real run)
 
