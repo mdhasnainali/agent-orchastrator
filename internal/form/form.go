@@ -116,6 +116,17 @@ func Run(cfg config.Config, in task.Task) (Result, error) {
 	}
 	proj := cfg.Projects[in.Project]
 	title, prompt := in.Title, in.Prompt
+	if names := config.Templates(); in.ID == "" && len(names) > 0 {
+		choice := "(blank)"
+		pick := huh.NewForm(huh.NewGroup(huh.NewSelect[string]().Title("Start from a template?").
+			Options(huh.NewOptions(append([]string{"(blank)"}, names...)...)...).Value(&choice)))
+		if err := pick.Run(); err != nil {
+			return Result{}, err
+		}
+		if choice != "(blank)" {
+			prompt, _ = config.Template(choice)
+		}
+	}
 	project := in.Project
 	model := orDefault(first(in.Model, proj.Model))
 	customModel := ""
@@ -152,9 +163,14 @@ func Run(cfg config.Config, in task.Task) (Result, error) {
 	modelOpts := append(append([]string{"default"}, cfg.Models...), custom)
 	toolOpts := []string{"None", "Read only", "Read and edit", "Read, edit and git", custom}
 
+	improve, useImproved, improved := false, true, ""
 	build := func() task.Task {
 		t := in
-		t.Title, t.Prompt, t.Project = strings.TrimSpace(title), strings.TrimSpace(prompt), project
+		body := prompt
+		if improve && useImproved && improved != "" {
+			body = improved
+		}
+		t.Title, t.Prompt, t.Project = strings.TrimSpace(title), strings.TrimSpace(body), project
 		t.Model = fromDefault(model)
 		if model == custom {
 			t.Model = strings.TrimSpace(customModel)
@@ -202,7 +218,21 @@ func Run(cfg config.Config, in task.Task) (Result, error) {
 			huh.NewInput().Title("Title").Value(&title).Validate(nonEmpty("title")),
 			huh.NewText().Title("Prompt").Description("ctrl+e opens your editor").Lines(8).ExternalEditor(true).
 				Value(&prompt).Validate(nonEmpty("prompt")),
+			huh.NewConfirm().Title("Improve this prompt with Claude first?").
+				Description("Uses a little of your subscription quota. You choose whether to keep the result.").Value(&improve),
 		).Title("1/3  Prompt"),
+		huh.NewGroup(
+			huh.NewNote().Title("Improved prompt").DescriptionFunc(func() string {
+				out, err := claudecli.Client{Path: cfg.ClaudePath}.Optimize(cfg.OptimizerModel, prompt)
+				if err != nil {
+					improved = ""
+					return "Could not improve the prompt: " + err.Error() + "\nYour original prompt is kept."
+				}
+				improved = out
+				return out
+			}, &prompt),
+			huh.NewConfirm().Title("Use the improved prompt?").Value(&useImproved),
+		).WithHideFunc(func() bool { return !improve }),
 		huh.NewGroup(
 			huh.NewSelect[string]().Title("Project").Options(huh.NewOptions(projects...)...).Value(&project),
 			huh.NewSelect[string]().Title("Model").Options(huh.NewOptions(modelOpts...)...).Value(&model),
