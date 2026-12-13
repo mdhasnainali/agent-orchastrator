@@ -1,0 +1,7 @@
+# Demo config. Run with: examples/run.sh
+projects:
+  demo:
+    path: examples/project
+    model: haiku
+    effort: low
+    permission: dontAsk
