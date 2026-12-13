@@ -86,6 +86,7 @@ type App struct {
 	errText   string
 	nextRun   string
 	dismissed bool
+	daemon    bool
 	watchT    int
 	watchS    int
 }
@@ -316,7 +317,11 @@ func (a *App) header() string {
 		}
 		right = strings.Join(parts, a.p.Muted(" · ")) + a.p.Muted(" · "+word+" ") + dot + " "
 		if a.live != nil {
-			right = strings.Join(parts, a.p.Muted(" · ")) + " "
+			dot, word = a.p.Fg(a.p.T.OK).Render("●"), "scheduler"
+			if !a.daemon {
+				dot, word = a.p.Fg(a.p.T.Warn).Render("○"), "scheduler off"
+			}
+			right = strings.Join(parts, a.p.Muted(" · ")) + a.p.Muted(" · "+word+" ") + dot + " "
 		}
 	}
 	gap := max(a.w-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
@@ -365,6 +370,9 @@ func (a *App) footer() string {
 		line2 = ""
 		if a.nextRun != "" {
 			line2 = a.p.Muted(" Next run: " + a.nextRun)
+			if a.daemon {
+				line2 = a.p.Muted(" Scheduler running · next run: " + a.nextRun)
+			}
 		}
 	}
 	if a.fail != "" {

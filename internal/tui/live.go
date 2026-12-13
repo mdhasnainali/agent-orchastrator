@@ -10,6 +10,7 @@ import (
 
 	"orch/internal/notify"
 	"orch/internal/runner"
+	"orch/internal/sched"
 	"orch/internal/task"
 	"orch/internal/tui/ui"
 )
@@ -21,8 +22,9 @@ type Live struct {
 }
 
 type loadedMsg struct {
-	snap Snapshot
-	err  error
+	snap   Snapshot
+	err    error
+	daemon bool
 }
 type pollMsg struct{}
 type logMsg struct {
@@ -63,7 +65,7 @@ func (a *App) load() tea.Cmd {
 		agents, err := l.R.Claude.Agents()
 		snap := Build(tasks, func(id string) []task.Run { r, _ := l.R.Store.ReadRuns(id); return r }, agents, time.Now())
 		snap.Bad = bad
-		return loadedMsg{snap: snap, err: err}
+		return loadedMsg{snap: snap, err: err, daemon: sched.Running()}
 	}
 }
 
@@ -76,12 +78,18 @@ func (a *App) apply(m loadedMsg) {
 	if a.banner == 2 {
 		a.banner = 0
 	}
-	a.notifyChanges(m.snap)
+	a.daemon = m.daemon
+	if !m.daemon { // the daemon sends them when it runs, so you never get two
+		a.notifyChanges(m.snap)
+	}
 	a.tasks, a.rows, a.src, a.nextRun = m.snap.Tasks, m.snap.Rows, m.snap.Src, m.snap.Next
 	a.loaded = true
-	if a.banner == 0 && !a.dismissed {
+	if a.banner == 1 && m.daemon {
+		a.banner = 0
+	}
+	if a.banner == 0 && !a.dismissed && !m.daemon {
 		for _, t := range a.src {
-			if t.Enabled && t.Schedule != "" {
+			if t.Enabled && (t.Schedule != "" || t.At != "") {
 				a.banner = 1
 			}
 		}
