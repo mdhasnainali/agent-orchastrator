@@ -132,7 +132,7 @@ func (p Painter) Panel(title string, lines []string, w, h int, focused bool) str
 	b := p.Fg(bc)
 	tl := p.Fg(p.T.TextMuted)
 	if focused {
-		tl = p.Fg(p.T.TextStrong).Bold(true)
+		tl = p.Fg(p.T.BorderFocus).Bold(true)
 	}
 	inner := w - 2
 	t := " " + title + " "

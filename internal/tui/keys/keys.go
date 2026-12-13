@@ -60,8 +60,8 @@ var Footer = map[string][]string{
 	"tasks":    {"enter", "watch", "run", "new", "fork", "help"},
 	"sessions": {"enter", "watch", "fork", "stop", "focus"},
 	"narrow":   {"enter", "right", "run", "new", "help"},
-	"watch":    {"enter", "follow", "up", "back"},
-	"form":     {"left", "focus", "back", "enter"},
+	"watch":    {"enter:attach and answer", "follow", "up:scroll", "back"},
+	"form":     {"left:change", "focus:next field", "back", "enter:continue"},
 	"empty":    {"new", "help", "quit"},
 	"other":    {"back", "quit"},
 }
