@@ -78,6 +78,7 @@ func root() *cobra.Command {
 		&cobra.Command{Use: "stop <id> [run]", Short: "Stop a session", Args: cobra.RangeArgs(1, 2), RunE: withTask(stop)},
 		&cobra.Command{Use: "ls", Short: "List all Claude sessions, joined to tasks", Args: cobra.NoArgs, RunE: lsAll},
 		demoCmd(),
+		daemonCmd(),
 		&cobra.Command{Use: "doctor", Short: "Check the setup", Args: cobra.NoArgs, RunE: doctor},
 	)
 	return cmd

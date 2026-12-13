@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"orch/internal/runner"
+	"orch/internal/sched"
 	"orch/internal/task"
 )
 
@@ -197,6 +198,13 @@ func doctor(*cobra.Command, []string) error {
 	if data, err := os.ReadFile(cd + "/settings.json"); err != nil || !strings.Contains(string(data), "cleanupPeriodDays") {
 		warn("cleanupPeriodDays is not set in " + cd + "/settings.json. Claude deletes chats after 30 days. Raise it to keep history.")
 	}
+	if sched.Running() {
+		fmt.Println("ok    ", "scheduler is running")
+	} else {
+		warn("scheduler is not running. Scheduled tasks will not start. Run `orch daemon install`.")
+	}
+	good, msg := checkService()
+	check(good, msg, msg)
 	check(len(r.Cfg.Projects) > 0, fmt.Sprintf("%d project(s) in config", len(r.Cfg.Projects)), "no projects in config.yaml")
 	for name, p := range r.Cfg.Projects {
 		if st, err := os.Stat(p.Path); err != nil || !st.IsDir() {
