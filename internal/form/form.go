@@ -2,6 +2,7 @@
 package form
 
 import (
+	"charm.land/bubbles/v2/key"
 	"errors"
 	"fmt"
 	"strings"
@@ -115,7 +116,7 @@ func Run(cfg config.Config, in task.Task) (Result, error) {
 		choice := "(blank)"
 		pick := huh.NewForm(huh.NewGroup(huh.NewSelect[string]().Title("Start from a template?").
 			Options(huh.NewOptions(append([]string{"(blank)"}, names...)...)...).Value(&choice)))
-		if err := pick.Run(); err != nil {
+		if err := cancelable(pick).Run(); err != nil {
 			return Result{}, err
 		}
 		if choice != "(blank)" {
@@ -210,7 +211,7 @@ func Run(cfg config.Config, in task.Task) (Result, error) {
 
 	f := huh.NewForm(
 		huh.NewGroup(
-			huh.NewInput().Title("Title").Value(&title).Validate(nonEmpty("title")),
+			huh.NewInput().Title("Title").Description("esc cancels without saving").Value(&title).Validate(nonEmpty("title")),
 			huh.NewText().Title("Prompt").Description("ctrl+e opens your editor").Lines(8).ExternalEditor(true).
 				Value(&prompt).Validate(nonEmpty("prompt")),
 			huh.NewConfirm().Title("Improve this prompt with Claude first?").
@@ -267,7 +268,7 @@ func Run(cfg config.Config, in task.Task) (Result, error) {
 			huh.NewConfirm().Title("Save?").Value(&confirmed),
 		),
 	)
-	if err := f.Run(); err != nil {
+	if err := cancelable(f).Run(); err != nil {
 		return Result{}, err
 	}
 	if !confirmed {
@@ -278,6 +279,13 @@ func Run(cfg config.Config, in task.Task) (Result, error) {
 		return Result{}, err
 	}
 	return Result{Task: t, RunNow: when == "Run now"}, nil
+}
+
+// cancelable lets esc quit the form, like ctrl+c. Run then returns huh.ErrUserAborted.
+func cancelable(f *huh.Form) *huh.Form {
+	km := huh.NewDefaultKeyMap()
+	km.Quit = key.NewBinding(key.WithKeys("ctrl+c", "esc"))
+	return f.WithKeyMap(km)
 }
 
 func cronFor(repeat, clock, custom string) string {

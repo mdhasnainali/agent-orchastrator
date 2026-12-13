@@ -1,2 +1,5 @@
 /orch
 /screenshots/
+/examples/config/go/
+/examples/data/orch/daemon.lock
+/examples/data/orch/tasks/*.runs.jsonl
