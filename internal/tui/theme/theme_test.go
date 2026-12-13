@@ -30,6 +30,19 @@ func TestContrastAllThemes(t *testing.T) {
 		} {
 			check(name, c, 4.5)
 		}
+		for i, h := range tok.Heat {
+			if got := Contrast(RGBA(tok.TextStrong), RGBA(h)); got < 4.5 {
+				t.Errorf("%s: strong text on heat %d %.2f < 4.5", filepath.Base(f), i, got)
+			}
+			for name, c := range map[string]interface{ RGBA() (r, g, b, a uint32) }{"warn": tok.Warn, "ok": tok.OK, "info": tok.Info, "danger": tok.Danger} {
+				if got := Contrast(RGBA(c), RGBA(h)); got < 3.0 {
+					t.Errorf("%s: %s on heat %d %.2f < 3.0", filepath.Base(f), name, i, got)
+				}
+			}
+		}
+		if len(tok.Heat) != 4 {
+			t.Errorf("%s: heat has %d steps, want 4", filepath.Base(f), len(tok.Heat))
+		}
 		if got := Contrast(RGBA(tok.Text), RGBA(tok.Selection)); got < 4.5 {
 			t.Errorf("%s: text on selection %.2f < 4.5", filepath.Base(f), got)
 		}

@@ -90,6 +90,23 @@ func (p Painter) Seg(text string, fg color.Color, bold, sel bool) string {
 	return st.Render(text)
 }
 
+// On renders text with a background. A nil bg (no heat in this theme) leaves the background alone.
+func (p Painter) On(text string, fg, bg color.Color, bold bool) string {
+	st := p.Fg(fg).Bold(bold)
+	if bg != nil && !p.T.NoColor {
+		st = st.Background(bg)
+	}
+	return st.Render(text)
+}
+
+// Heat is the background for a day with n items: 1 is faint, 4 or more is strongest. nil for 0.
+func (p Painter) Heat(n int) color.Color {
+	if n <= 0 || len(p.T.Heat) == 0 {
+		return nil
+	}
+	return p.T.Heat[min(n, len(p.T.Heat))-1]
+}
+
 func (p Painter) Muted(s string) string  { return p.Fg(p.T.TextMuted).Render(s) }
 func (p Painter) Strong(s string) string { return p.Fg(p.T.TextStrong).Bold(true).Render(s) }
 func (p Painter) Plain(s string) string  { return p.Fg(p.T.Text).Render(s) }

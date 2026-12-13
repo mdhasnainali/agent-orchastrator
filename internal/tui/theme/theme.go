@@ -20,6 +20,7 @@ type Tokens struct {
 	Surface                         color.Color
 	Working, OK, Warn, Danger, Info color.Color
 	Secondary                       color.Color
+	Heat                            []color.Color // 4 backgrounds, busier day = stronger; nil when the theme has no known background
 	Dark                            bool
 	NoColor                         bool
 	Source                          string // omarchy | terminal | none
@@ -86,6 +87,27 @@ func Lift(c, bg, fg color.RGBA, min float64) color.RGBA {
 	return fg
 }
 
+// heatRamp tints the background toward the accent in 4 steps. A step is weakened until the strong text
+// (4.5:1) and the colored count chips (3:1) stay readable on it.
+func heatRamp(bg, accent, fg color.RGBA, chips []color.RGBA) []color.Color {
+	var out []color.Color
+	for _, t := range []float64{0.14, 0.26, 0.38, 0.50} {
+		c := mix(bg, accent, t)
+		for ; t > 0.02; t -= 0.02 {
+			c = mix(bg, accent, t)
+			ok := Contrast(fg, c) >= 4.5
+			for _, k := range chips {
+				ok = ok && Contrast(k, c) >= 3.0
+			}
+			if ok {
+				break
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 // FromColors builds tokens from a parsed colors.toml.
 func FromColors(m map[string]string) Tokens {
 	get := func(key string, fallback color.RGBA) color.RGBA {
@@ -98,7 +120,10 @@ func FromColors(m map[string]string) Tokens {
 	bg := get("background", color.RGBA{0, 0, 0, 255})
 	fg := get("foreground", color.RGBA{200, 200, 200, 255})
 	lift := func(key string, min float64) color.Color { return Lift(get(key, fg), bg, fg, min) }
+	accent := Lift(get("accent", fg), bg, fg, 4.5)
+	chips := []color.RGBA{RGBA(lift("yellow", 4.5)), RGBA(lift("green", 4.5)), RGBA(lift("cyan", 4.5)), RGBA(lift("red", 4.5))}
 	return Tokens{
+		Heat: heatRamp(bg, accent, get("bright_foreground", fg), chips),
 		Text: fg, TextStrong: get("bright_foreground", fg),
 		TextMuted: lift("dark_foreground", 4.5),
 		Border:    lift("muted", 2.5), BorderFocus: lift("accent", 4.5),
