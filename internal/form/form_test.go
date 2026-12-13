@@ -95,11 +95,14 @@ func TestEditKeepsWhatYouDidNotTouch(t *testing.T) {
 	in := task.Task{ID: "T3", Title: "Old", Prompt: "p", Project: "infra", Model: "my-model", Effort: "", Permission: "dontAsk",
 		AllowedTools: []string{"Read", "Grep", "Glob"}, Isolate: false, Schedule: "30 7 * * 1-5", Catchup: "run_once", Enabled: true, Created: "2026-01-02"}
 	f := New(testCfg, in, nil)
-	if f.Vals["model"] != other || f.Vals["model_custom"] != "my-model" || f.Vals["tools"] != "read" || f.Vals["repeat"] != "weekdays" || f.Vals["clock"] != "07:30" {
+	if f.Vals["model"] != other || f.Vals["model_custom"] != "my-model" || f.Vals["tools"] != "Read,Grep,Glob" || f.Vals["tools_extra"] != "" || f.Vals["repeat"] != "weekdays" || f.Vals["clock"] != "07:30" {
 		t.Fatalf("form did not read the task: %v", f.Vals)
 	}
 	if f.Dirty() {
 		t.Error("a fresh form is not dirty")
+	}
+	if got := f.Build().AllowedTools; strings.Join(got, ",") != "Read,Grep,Glob" {
+		t.Errorf("tools changed: %v", got)
 	}
 	out := f.Build()
 	if out.ID != "T3" || out.Created != "2026-01-02" || out.Model != "my-model" || out.Schedule != in.Schedule || out.Catchup != "run_once" || out.Isolate {
@@ -168,5 +171,94 @@ func TestSummaryMentionsNextRun(t *testing.T) {
 	sum := strings.Join(f.Summary(now), "\n")
 	if !strings.Contains(sum, "every day at 07:30") || !strings.Contains(sum, "Next run: Mon Dec 14, 07:30") {
 		t.Errorf("summary:\n%s", sum)
+	}
+}
+
+func TestModelLabelShowsTheVersion(t *testing.T) {
+	for id, want := range map[string]string{
+		"claude-opus-5-5": "Opus 5.5", "claude-fable-5-2": "Fable 5.2", "claude-haiku-5-5": "Haiku 5.5",
+		"claude-sonnet-4-5-20250929": "Sonnet 4.5", "claude-opus-4-20250514": "Opus 4", "claude-opus-4-8": "Opus 4.8",
+		"opus": "Opus (latest)", "my-own-model": "my-own-model",
+	} {
+		if got := ModelLabel(id); got != want {
+			t.Errorf("ModelLabel(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestModelIsAFamilyPlusAVersion(t *testing.T) {
+	cfg := testCfg
+	cfg.Models = []string{"opus", "sonnet", "claude-opus-5-5", "claude-opus-4-8", "claude-sonnet-5-5"}
+	cfg.Projects = map[string]config.Project{"p": {Path: "/x", Model: "haiku"}}
+	f := New(cfg, task.Task{}, nil)
+	opts := func(id string) string {
+		for _, fl := range f.Fields() {
+			if fl.ID == id {
+				var l []string
+				for _, o := range fl.Opts {
+					l = append(l, o.Label)
+				}
+				return strings.Join(l, "|")
+			}
+		}
+		return ""
+	}
+	// haiku is an alias in use but not in the list: it is kept, as a family of its own.
+	if got := opts("model_family"); got != "Default|Opus|Sonnet|Haiku|Other…" {
+		t.Errorf("families = %s", got)
+	}
+	if f.Vals["model"] != "haiku" || opts("model") != "latest" || f.Build().Model != "haiku" {
+		t.Errorf("alias in use: model=%q versions=%q", f.Vals["model"], opts("model"))
+	}
+	var fam Field
+	for _, fl := range f.Fields() {
+		if fl.ID == "model_family" {
+			fam = fl
+		}
+	}
+	f.Set("model_family", "opus")
+	if f.Vals["model"] != "opus" || opts("model") != "latest|5.5|4.8" {
+		t.Errorf("choosing a family picks its alias: model=%q versions=%q", f.Vals["model"], opts("model"))
+	}
+	f.Set("model", "claude-opus-4-8")
+	if f.Build().Model != "claude-opus-4-8" {
+		t.Error("a pinned version must be kept")
+	}
+	if i, o := f.Selected(fam); o.Value != "opus" || i != 1 {
+		t.Errorf("family selected = %d %+v", i, o)
+	}
+	f.Set("model_family", "sonnet")
+	f.Set("model_family", "")
+	if f.Build().Model != "" || opts("model") != "" {
+		t.Error("Default has no version line")
+	}
+	f.Set("model_family", other)
+	f.Set("model_custom", "my-model")
+	if f.Build().Model != "my-model" {
+		t.Errorf("Other uses the typed name: %q", f.Build().Model)
+	}
+}
+
+func TestToolsAreTickedAndExtrasKept(t *testing.T) {
+	in := task.Task{ID: "T1", Title: "a", Prompt: "b", Project: "api", AllowedTools: []string{"Edit", "Bash(npm test)", "Read"}, Isolate: true}
+	f := New(testCfg, in, nil)
+	if f.Vals["tools"] != "Read,Edit" || f.Vals["tools_extra"] != "Bash(npm test)" {
+		t.Fatalf("tools=%q extra=%q", f.Vals["tools"], f.Vals["tools_extra"])
+	}
+	var tools Field
+	for _, fl := range f.Fields() {
+		if fl.ID == "tools" {
+			tools = fl
+		}
+	}
+	f.Toggle(tools, 0) // untick Read
+	f.Toggle(tools, 5) // tick Bash(git *)
+	f.Set("tools_extra", "WebFetch, Edit , ")
+	if got := strings.Join(f.Build().AllowedTools, "|"); got != "Edit|Bash(git *)|WebFetch" {
+		t.Errorf("tools = %s", got)
+	}
+	n := New(testCfg, task.Task{}, nil)
+	if got := strings.Join(n.Build().AllowedTools, ","); got != "Read,Grep,Glob" {
+		t.Errorf("a new task starts with the read tools: %s", got)
 	}
 }

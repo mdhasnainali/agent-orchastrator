@@ -63,7 +63,7 @@ func defaults() Config {
 		MaxLiveSessions:           3,
 		CleanupScheduledAfterDays: 7,
 		OptimizerModel:            "sonnet",
-		Models:                    []string{"fable", "opus", "sonnet", "haiku"},
+		Models:                    []string{"fable", "opus", "sonnet", "haiku", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"},
 	}
 }
 
