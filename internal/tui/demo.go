@@ -1,6 +1,10 @@
 package tui
 
-import "orch/internal/tui/ui"
+import (
+	"time"
+
+	"orch/internal/tui/ui"
+)
 
 // Fake data for `orch demo`. M2 replaces it with real data.
 
@@ -13,12 +17,17 @@ type Sess struct {
 	Why     string // for Needs you: "permission prompt"
 	Age     string
 	Log     []string
+	ID      string // short id; empty when Claude no longer lists the session
+	Session string // full session id
+	Started time.Time
+	Hand    bool // started by hand: no logs, no attach
 }
 
 type Task struct {
 	ID, Title, Project, Model, Effort, Access, Schedule, Next, Prompt string
 	Count                                                             int
 	Scheduled, Done                                                   bool
+	Hand                                                              bool // a session you started by hand (not a task)
 	Sessions                                                          []Sess
 }
 
@@ -29,7 +38,7 @@ type Row struct {
 	Info, When string
 }
 
-var sectionOrder = []string{"NEEDS YOU", "RUNNING", "UPCOMING", "RECENT"}
+var sectionOrder = []string{"NEEDS YOU", "RUNNING", "UPCOMING", "RECENT", "OTHER SESSIONS"}
 
 var flakyLog = []string{
 	"Running pytest tests/test_retry.py -k backoff, 20 runs",
@@ -49,22 +58,22 @@ func demoTasks() []Task {
 	return []Task{
 		{ID: "T12", Title: "Fix flaky test", Project: "previa-api", Model: "sonnet", Effort: "high", Access: "acceptEdits", Count: 3, Prompt: prompt,
 			Sessions: []Sess{
-				{3, "Today 14:32", "manual", ui.Needs, "3b1c…", "permission prompt", "12m", flakyLog},
-				{2, "Yesterday 07:30", "manual", ui.Ready, "60ed…", "", "1d", done},
-				{1, "Dec 11 07:30", "manual", ui.Failed, "9a77…", "", "2d", []string{"Could not reproduce the failure.", "Error: tests/test_retry.py not found"}},
+				sess(3, "Today 14:32", "manual", ui.Needs, "3b1c…", "permission prompt", "12m", flakyLog),
+				sess(2, "Yesterday 07:30", "manual", ui.Ready, "60ed…", "", "1d", done),
+				sess(1, "Dec 11 07:30", "manual", ui.Failed, "9a77…", "", "2d", []string{"Could not reproduce the failure.", "Error: tests/test_retry.py not found"}),
 			}},
 		{ID: "T14", Title: "Add retry to client", Project: "previa-api", Model: "opus", Effort: "high", Access: "acceptEdits", Count: 1, Prompt: "Add exponential retry to the HTTP client. Keep the public API the same.",
-			Sessions: []Sess{{1, "Today 14:40", "manual", ui.Working, "c0de…", "", "4m", []string{"Reading client/http.py", "Editing client/http.py", "Writing tests/test_client_retry.py"}}}},
+			Sessions: []Sess{sess(1, "Today 14:40", "manual", ui.Working, "c0de…", "", "4m", []string{"Reading client/http.py", "Editing client/http.py", "Writing tests/test_client_retry.py"})}},
 		{ID: "T21", Title: "Weekly digest", Project: "vault", Model: "haiku", Effort: "low", Access: "dontAsk", Count: 1, Prompt: "Summarize this week's notes.",
-			Sessions: []Sess{{1, "Today 14:43", "manual", ui.Working, "d1ce…", "", "1m", []string{"Reading 31 notes", "Writing digest…"}}}},
+			Sessions: []Sess{sess(1, "Today 14:43", "manual", ui.Working, "d1ce…", "", "1m", []string{"Reading 31 notes", "Writing digest…"})}},
 		{ID: "T09", Title: "Rename config keys", Project: "infra", Model: "sonnet", Effort: "medium", Access: "acceptEdits", Count: 2, Done: true, Prompt: "Rename the old config keys to the new names.",
-			Sessions: []Sess{{2, "Today 13:30", "manual", ui.Ready, "a65f…", "", "1h", done}, {1, "Dec 11 09:00", "manual", ui.Ready, "b10c…", "", "2d", done}}},
+			Sessions: []Sess{sess(2, "Today 13:30", "manual", ui.Ready, "a65f…", "", "1h", done), sess(1, "Dec 11 09:00", "manual", ui.Ready, "b10c…", "", "2d", done)}},
 		{ID: "T18", Title: "Lint sweep", Project: "previa-api", Model: "haiku", Effort: "low", Access: "dontAsk", Count: 1, Prompt: "Run the linter and fix easy problems.",
-			Sessions: []Sess{{1, "Today 11:30", "manual", ui.Failed, "e4d2…", "", "3h", []string{"Error: ruff is not installed", "Stopped."}}}},
+			Sessions: []Sess{sess(1, "Today 11:30", "manual", ui.Failed, "e4d2…", "", "3h", []string{"Error: ruff is not installed", "Stopped."})}},
 		{ID: "T20", Title: "Morning brief", Project: "vault", Model: "haiku", Effort: "low", Access: "dontAsk", Schedule: "Weekdays 07:30", Next: "in 14h · Mon 07:30", Count: 9, Scheduled: true, Prompt: "Write my morning brief from today's tasks.",
-			Sessions: []Sess{{9, "Fri 07:30", "schedule", ui.Ready, "f00d…", "", "3d", done}}},
+			Sessions: []Sess{sess(9, "Fri 07:30", "schedule", ui.Ready, "f00d…", "", "3d", done)}},
 		{ID: "T22", Title: "Backup check", Project: "infra", Model: "sonnet", Effort: "low", Access: "dontAsk", Schedule: "Wednesdays 02:00", Next: "in 2d · Wed 02:00", Count: 4, Scheduled: true, Prompt: "Check that last night's backup ran.",
-			Sessions: []Sess{{4, "Wed 02:00", "schedule", ui.Ready, "baad…", "", "5d", done}}},
+			Sessions: []Sess{sess(4, "Wed 02:00", "schedule", ui.Ready, "baad…", "", "5d", done)}},
 	}
 }
 
@@ -84,3 +93,7 @@ func demoRows() []Row {
 var effortWords = map[string]string{"low": "Quick", "medium": "Balanced", "high": "Thorough", "xhigh": "Very thorough", "max": "Maximum"}
 var accessWords = map[string]string{"manual": "Ask for everything", "acceptEdits": "Edits allowed", "auto": "Automatic",
 	"dontAsk": "Never ask", "plan": "Plan only", "bypassPermissions": "No checks"}
+
+func sess(run int, when, trigger string, state ui.State, short, why, age string, log []string) Sess {
+	return Sess{Run: run, When: when, Trigger: trigger, State: state, Short: short, Why: why, Age: age, Log: log}
+}
