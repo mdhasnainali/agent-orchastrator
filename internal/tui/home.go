@@ -1,0 +1,174 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"orch/internal/tui/ui"
+)
+
+// window returns h lines of lines, scrolled so that line sel is visible.
+func window(lines []string, sel, h int) []string {
+	if len(lines) <= h {
+		return lines
+	}
+	off := max(0, min(sel-h/2, len(lines)-h))
+	return lines[off : off+h]
+}
+
+func plainFit(s string, w int) string {
+	if ansi.StringWidth(s) > w {
+		s = ansi.Truncate(s, w, "…")
+	}
+	return s + strings.Repeat(" ", max(w-ansi.StringWidth(s), 0))
+}
+
+func (a *App) rowState(r Row) ui.State {
+	if r.Sess < 0 {
+		return ui.Scheduled
+	}
+	return a.tasks[r.Task].Sessions[r.Sess].State
+}
+
+func (a *App) homeLines(iw int, focused bool) (lines []string, sel int) {
+	rows := a.visibleRows()
+	cur := clamp(a.homeCur, len(rows))
+	showWhen := iw >= 52
+	for _, sec := range sectionOrder {
+		var idx []int
+		for i, r := range rows {
+			if r.Section == sec {
+				idx = append(idx, i)
+			}
+		}
+		if len(idx) == 0 {
+			continue
+		}
+		if len(lines) > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, a.p.Muted(fmt.Sprintf("%s · %d", sec, len(idx))))
+		for _, i := range idx {
+			r := rows[i]
+			t := a.tasks[r.Task]
+			state := a.rowState(r)
+			age := ""
+			if r.Sess >= 0 {
+				age = t.Sessions[r.Sess].Age
+			}
+			when := ""
+			if showWhen {
+				when = r.When
+			}
+			if i == cur {
+				sel = len(lines)
+			}
+			infoW, whenW, ageW := 11, 0, 4
+			if showWhen {
+				whenW = 10
+			}
+			tw := max(iw-3-infoW-whenW-ageW, 8)
+			_, _, c := a.p.Badge(state)
+			text := func(s bool) string {
+				return a.p.Seg(plainFit(t.ID+" "+t.Title, tw-1)+" ", a.p.T.Text, s, s) +
+					a.p.Seg(plainFit(r.Info, infoW), c, false, s) +
+					a.p.Seg(plainFit(when, whenW), a.p.T.TextMuted, false, s) +
+					a.p.Seg(fmt.Sprintf("%*s", ageW, age), a.p.T.TextMuted, false, s)
+			}
+			lines = append(lines, a.p.Row(i == cur, focused, state, iw, text))
+		}
+	}
+	return lines, sel
+}
+
+func (a *App) homeView(h int) string {
+	if len(a.tasks) == 0 {
+		return a.emptyView(h, "Home")
+	}
+	if a.w < 100 {
+		lines, sel := a.homeLines(a.w-4, true)
+		return a.p.Panel(a.homeTitle(), a.withFilter(window(lines, sel, h-2), h-2), a.w, h, true)
+	}
+	lw := a.w * 56 / 100
+	lines, sel := a.homeLines(lw-4, true)
+	left := a.p.Panel(a.homeTitle(), a.withFilter(window(lines, sel, h-2), h-2), lw, h, true)
+	title, pre := a.preview(a.w-lw-4, h-2)
+	return ui.Beside(left, a.p.Panel(title, pre, a.w-lw, h, false))
+}
+
+func (a *App) homeTitle() string { return "Home" }
+
+// withFilter shows the filter text on the last line of a list.
+func (a *App) withFilter(lines []string, h int) []string {
+	if !a.filtering && a.filter == "" {
+		return lines
+	}
+	for len(lines) < h-1 {
+		lines = append(lines, "")
+	}
+	cursor := ""
+	if a.filtering {
+		cursor = "▏"
+	}
+	return append(lines[:h-1], a.p.Muted("/ ")+a.p.Plain(a.filter+cursor))
+}
+
+// preview is the right pane of Home: live output of the selected row.
+func (a *App) preview(iw, h int) (string, []string) {
+	rows := a.visibleRows()
+	if len(rows) == 0 {
+		return "Live output", []string{a.p.Muted("Nothing matches the filter.")}
+	}
+	r := rows[clamp(a.homeCur, len(rows))]
+	t := a.tasks[r.Task]
+	if r.Sess < 0 {
+		lines := []string{a.p.Fg(a.p.T.Info).Bold(true).Render("◆ Scheduled") + a.p.Muted(" · next run "+t.Next),
+			a.p.Muted(t.Model + " · " + t.Effort + " · " + t.Project), a.p.Muted(strings.Repeat("─", iw))}
+		for _, l := range strings.Split(ansi.Wrap(t.Prompt, iw, ""), "\n") {
+			lines = append(lines, a.p.Plain(l))
+		}
+		return t.ID + " · next run", lines
+	}
+	s := t.Sessions[r.Sess]
+	return "Watching " + t.ID + " · live output", a.sessionHead(t, s, iw, h)
+}
+
+// sessionHead is the status line, the settings line, a rule and the tail of the log.
+func (a *App) sessionHead(t Task, s Sess, iw, h int) []string {
+	sym, word, c := a.p.Badge(s.State)
+	if s.State == ui.Working {
+		sym = ui.Spinner(a.frame, a.still)
+	}
+	head := a.p.Fg(c).Bold(true).Render(sym + " " + word)
+	if s.Why != "" {
+		head += a.p.Muted(" · " + s.Why)
+	}
+	lines := []string{head, a.p.Muted(t.Model + " · " + t.Effort + " · " + t.Project), a.p.Muted(strings.Repeat("─", iw))}
+	var log []string
+	for _, l := range s.Log {
+		log = append(log, strings.Split(ansi.Wrap(l, iw, ""), "\n")...)
+	}
+	room := h - len(lines) - 2
+	if len(log) > room && room > 0 {
+		log = log[len(log)-room:]
+	}
+	for _, l := range log {
+		lines = append(lines, a.p.Plain(l))
+	}
+	if s.State == ui.Needs {
+		lines = append(lines, "", a.p.Fg(a.p.T.Warn).Render("⏎ attach and answer"))
+	}
+	return lines
+}
+
+func (a *App) emptyView(h int, title string) string {
+	mid := h/2 - 3
+	lines := make([]string, max(mid, 0))
+	center := func(s string) string { return strings.Repeat(" ", max((a.w-4-ansi.StringWidth(s))/2, 0)) + s }
+	lines = append(lines, center(a.p.Strong("No tasks yet.")), "",
+		center(a.p.Plain("Press  n  to write your first task.")),
+		center(a.p.Muted("A task is a prompt that Claude can run now or on a schedule.")))
+	return a.p.Panel(title, lines, a.w, h, true)
+}
