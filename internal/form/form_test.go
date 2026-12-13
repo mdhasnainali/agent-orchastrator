@@ -262,3 +262,39 @@ func TestToolsAreTickedAndExtrasKept(t *testing.T) {
 		t.Errorf("a new task starts with the read tools: %s", got)
 	}
 }
+
+func TestDefaultPermissionHidesAndDropsTools(t *testing.T) {
+	cfg := testCfg
+	cfg.Projects = map[string]config.Project{"p": {Path: "/x"}}
+	f := New(cfg, task.Task{}, nil)
+	has := func() bool {
+		for _, fl := range f.Fields() {
+			if fl.ID == "tools" || fl.ID == "tools_extra" {
+				return true
+			}
+		}
+		return false
+	}
+	if f.Vals["permission"] != "" || has() {
+		t.Fatalf("no project setting means Default, with no tool fields: %q", f.Vals["permission"])
+	}
+	f.Set("title", "a")
+	f.Set("prompt", "b")
+	if got := f.Build(); got.Permission != "" || len(got.AllowedTools) != 0 {
+		t.Errorf("Default passes no permission and no tools: %+v", got)
+	}
+	f.Set("permission", "acceptEdits")
+	if !has() || strings.Join(f.Build().AllowedTools, ",") != "Read,Grep,Glob" {
+		t.Errorf("a chosen mode shows the tools again: %v", f.Build().AllowedTools)
+	}
+	if args := Preview(cfg, f.Build()); !strings.Contains(args, "--permission-mode") {
+		t.Errorf("preview: %s", args)
+	}
+	f.Set("permission", "")
+	if args := Preview(cfg, f.Build()); strings.Contains(args, "--permission-mode") || strings.Contains(args, "--allowedTools") {
+		t.Errorf("Default must pass neither flag: %s", args)
+	}
+	if sum := strings.Join(f.Summary(time.Now()), "\n"); !strings.Contains(sum, "Claude Code's own settings") {
+		t.Errorf("summary: %s", sum)
+	}
+}

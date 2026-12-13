@@ -114,7 +114,8 @@ The symbol in a task row is the live session's state. With no live session it is
 |---|---|---|
 | Model, Version | Two rows. Model is the family (Fable, Opus, Sonnet, Haiku, Default, Other…). Version is "latest" (the alias, for example `opus`) or a fixed version such as `5.5` (`claude-opus-5-5`). The line under the field shows the exact `--model` value. | An alias is always the newest model of that family and changes when a new version comes out. A fixed version never changes. |
 | Effort | `low` `medium` `high` `xhigh` `max`, and Default | Higher thinks longer, is slower and uses more of your limit. |
-| Permission `manual` | `manual` | Claude asks before it edits a file or runs a command. |
+| Permission | `Default`: passes nothing, so Claude Code uses its own settings. The Allowed tools rows are hidden. | Claude Code uses the permission mode and the allowed tools from its own settings. |
+| `manual` | `manual` | Claude asks before it edits a file or runs a command. |
 | `acceptEdits` | `acceptEdits` | Claude edits files without asking. It still asks before other actions. |
 | `auto` | `auto` | Claude's auto mode decides which actions need a check. |
 | `dontAsk` | `dontAsk` | Claude never asks. An action that needs approval is refused. Good for scheduled tasks, with allowed tools. |
@@ -360,7 +361,7 @@ Widths are real. These are drawings, not the final look. In the real UI, `[Home 
 │  Model          ○ Default  ○ Fable  ○ Opus  ● Sonnet  ○ Haiku  ○ Other…  │
 │  Version        ● latest  ○ 5.5                                          │
 │  Effort         ○ Default  ○ low  ○ medium  ● high  ○ xhigh  ○ max       │
-│  Permission     ○ manual  ● acceptEdits  ○ auto  ○ dontAsk  ○ plan       │
+│  Permission     ○ Default  ○ manual  ● acceptEdits  ○ auto  ○ dontAsk  ○ plan │
 │  Allowed tools  [✓] Read  [✓] Grep  [✓] Glob  [ ] Edit  [ ] Write        │
 │                 [ ] Bash(git *)  [ ] WebFetch                            │
 │  More tools     Bash(npm test), …                                        │

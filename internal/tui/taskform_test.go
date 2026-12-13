@@ -132,6 +132,10 @@ func TestTypingInFormDoesNotTriggerKeys(t *testing.T) {
 func TestToolsFieldTicksWithSpace(t *testing.T) {
 	a, _ := formApp(t)
 	press(a, "n")
+	if _, ok := a.fs.field("tools"); ok {
+		t.Fatal("Default permission must not show the allowed tools")
+	}
+	a.fs.f.Set("permission", "acceptEdits")
 	goTo(t, a, "tools")
 	press(a, "right", "right", "right", " ") // Read, Grep, Glob are ticked; move to Edit and tick it
 	if got := a.fs.f.Vals["tools"]; got != "Read,Grep,Glob,Edit" {

@@ -97,6 +97,7 @@ var (
 	efforts = []Opt{{"Default", "", "Claude Code uses the effort it is set to."}, {"low", "low", ""}, {"medium", "medium", ""},
 		{"high", "high", ""}, {"xhigh", "xhigh", ""}, {"max", "max", ""}}
 	permissions = []Opt{
+		{"Default", "", "Claude Code uses the permission mode and the allowed tools from its own settings."},
 		{"manual", "manual", "Claude asks before it edits a file or runs a command."},
 		{"acceptEdits", "acceptEdits", "Claude edits files without asking. It still asks before other actions."},
 		{"auto", "auto", "Claude's auto mode decides which actions need a check."},
@@ -206,7 +207,7 @@ func New(cfg config.Config, in task.Task, templates []string) *Form {
 	} else if m != "" && !contains(cfg.Models, m) {
 		v["model_custom"], v["model"] = m, other
 	}
-	v["permission"] = pick(in.Permission, proj.Permission, "manual")
+	v["permission"] = pick(in.Permission, proj.Permission)
 	picked, extra := defaultTools, []string(nil)
 	if in.ID != "" || len(in.AllowedTools) > 0 {
 		picked = nil
@@ -383,10 +384,12 @@ func (f *Form) Fields() []Field {
 	}
 	add(Field{ID: "effort", Label: "Effort", Kind: Choice, Opts: efforts, Hint: "Higher is slower and uses more of your limit."})
 	add(Field{ID: "permission", Label: "Permission", Kind: Choice, Opts: perms, Hint: "The permission mode, passed to claude --permission-mode."})
-	add(Field{ID: "tools", Label: "Allowed tools", Kind: Multi, Opts: tools,
-		Hint: "Tools Claude may use without asking. Same names as claude --allowedTools."})
-	add(Field{ID: "tools_extra", Label: "More tools", Kind: Text, Placeholder: "Bash(npm test), WebFetch",
-		Hint: "Other tool names or patterns, separated by commas."})
+	if v["permission"] != "" { // Default leaves the tools to Claude Code's own settings
+		add(Field{ID: "tools", Label: "Allowed tools", Kind: Multi, Opts: tools,
+			Hint: "Tools Claude may use without asking. Same names as claude --allowedTools."})
+		add(Field{ID: "tools_extra", Label: "More tools", Kind: Text, Placeholder: "Bash(npm test), WebFetch",
+			Hint: "Other tool names or patterns, separated by commas."})
+	}
 	add(Field{ID: "isolate", Label: "Git worktree", Kind: Choice, Opts: yesNo})
 	add(Field{ID: "when", Label: "When", Kind: Choice, Opts: whens})
 	switch v["when"] {
@@ -505,7 +508,7 @@ func (f *Form) Set(id, val string) {
 		}
 		move("model", was.Model, now.Model)
 		move("effort", was.Effort, now.Effort)
-		move("permission", pick(was.Permission, "manual"), pick(now.Permission, "manual"))
+		move("permission", was.Permission, now.Permission)
 		if m := f.Vals["model"]; m != "" && m != other && m != f.alias && !contains(f.Cfg.Models, m) {
 			f.Vals["model"] = ""
 		}
@@ -524,7 +527,11 @@ func (f *Form) Build() task.Task {
 	t.Effort, t.Permission = v["effort"], v["permission"]
 	t.AllowedTools = nil
 	seen := map[string]bool{}
-	for _, x := range append(strings.Split(v["tools"], ","), strings.Split(v["tools_extra"], ",")...) {
+	list := append(strings.Split(v["tools"], ","), strings.Split(v["tools_extra"], ",")...)
+	if t.Permission == "" {
+		list = nil
+	}
+	for _, x := range list {
 		if x = strings.TrimSpace(x); x != "" && !seen[x] {
 			seen[x] = true
 			t.AllowedTools = append(t.AllowedTools, x)
@@ -592,13 +599,16 @@ func (f *Form) Summary(now time.Time) []string {
 	}
 	out = append(out, "Effort: "+pick(t.Effort, "Claude Code's default")+".")
 	for _, o := range append(append([]Opt{}, permissions...), bypass) {
-		if o.Value == t.Permission {
+		if o.Value == t.Permission && o.Value != "" {
 			out = append(out, "Permission mode "+o.Label+": "+o.Hint)
 		}
 	}
-	if len(t.AllowedTools) > 0 {
+	switch {
+	case t.Permission == "":
+		out = append(out, "Permission mode and allowed tools: Claude Code's own settings.")
+	case len(t.AllowedTools) > 0:
 		out = append(out, "Allowed without asking: "+strings.Join(t.AllowedTools, ", ")+".")
-	} else {
+	default:
 		out = append(out, "No tool is allowed in advance.")
 	}
 	out = append(out, map[bool]string{true: "Works in its own git worktree, on its own branch. Review and merge the branch when it is done.", false: "Works in the project folder itself."}[t.Isolate])

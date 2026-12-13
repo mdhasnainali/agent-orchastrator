@@ -110,7 +110,7 @@ func Build(tasks []task.Task, runsOf func(id string) []task.Run, agents []claude
 	for i, t := range tasks {
 		runs := runsOf(t.ID)
 		vt := Task{ID: t.ID, Title: t.Title, Project: t.Project, Model: orDefault(t.Model), Effort: orDefault(t.Effort),
-			Access: t.Permission, Prompt: t.Prompt, Done: t.Status == "done", Scheduled: t.Schedule != "" || t.At != ""}
+			Access: orDefault(t.Permission), Prompt: t.Prompt, Done: t.Status == "done", Scheduled: t.Schedule != "" || t.At != ""}
 		for j := len(runs) - 1; j >= 0; j-- {
 			r := runs[j]
 			if r.SessionID == "" {
