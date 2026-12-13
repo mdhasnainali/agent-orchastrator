@@ -24,7 +24,6 @@ var All = []Action{
 	a("watch", "Watch live output", "watch", "w"),
 	a("run", "Run task now", "run", "r"),
 	a("fork", "Run again as a fork", "fork", "f"),
-	a("link", "Link hand-started session to a task", "link", "a"),
 	a("stop", "Stop live session", "stop", "x"),
 	a("new", "New task", "new", "n"),
 	a("edit", "Edit task", "edit", "e"),

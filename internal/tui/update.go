@@ -89,8 +89,6 @@ func (a *App) key(m tea.KeyPressMsg) tea.Cmd {
 		return a.paletteKey(m)
 	case oConfirm:
 		return a.confirmKey(m)
-	case oLink:
-		return a.linkKey(m)
 	}
 	if a.filtering {
 		switch s := m.String(); {
@@ -179,8 +177,6 @@ func (a *App) listKey(m tea.KeyPressMsg) tea.Cmd {
 		a.move(1)
 	case is("filter"):
 		a.filtering = true
-	case is("link") && a.live != nil && ok && a.tasks[t].Hand && len(a.src) > 0:
-		a.overlay, a.linkCur = oLink, 0
 	case a.tab == 1 && is("scope"):
 		a.scope, a.taskCur = (a.scope+1)%len(scopeNames), 0
 	case a.tab == 1 && is("focus") && a.w >= 100:

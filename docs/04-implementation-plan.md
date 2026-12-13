@@ -103,10 +103,10 @@ Rules:
 {"at":"2026-12-13T14:32:02+06:00","run":3,"trigger":"manual","session_id":"60edf752-63f3-4084-ba2d-c76365d92bfe","short_id":"60edf752"}
 {"at":"2026-12-14T07:30:01+06:00","run":4,"trigger":"schedule","session_id":"3b1c...","short_id":"3b1c9a10"}
 {"at":"2026-12-15T07:30:01+06:00","trigger":"schedule","skipped":"session busy"}
-{"at":"2026-12-15T09:10:44+06:00","run":5,"trigger":"linked","session_id":"a65f1cf0-...","short_id":"a65f1cf0"}
+{"at":"2026-12-15T09:10:44+06:00","run":5,"trigger":"manual","session_id":"a65f1cf0-...","short_id":"a65f1cf0"}
 ```
 
-- `trigger` is `manual`, `schedule` or `linked` (a session you started by hand and linked with `a`).
+- `trigger` is `manual` or `schedule`.
 - `run` counts the runs of this task. The session name is `<id>-<slug>-r<run>`, for example `T12-fix-flaky-test-r3`.
 - A skipped scheduled run has `skipped` and no session. It still counts as handled, so the daemon does not try again.
 - The state of each session is not stored. `orch` joins `session_id` with `claude agents --json --all`. A session that Claude no longer lists is shown as "Chat only". `enter` then runs `claude --resume`.
@@ -205,7 +205,6 @@ This is the screen you see when you start `orch`. It answers four questions at o
 | Running | Sessions that are working, with how long | `state: working` |
 | Upcoming | The next 8 scheduled runs, with "in 14h" and the weekday and time | Computed from the `schedule` and `at` fields, even if the daemon is not running |
 | Recent | Sessions that became ready, failed or stopped in the last 24 hours | `state: done`, `failed`, `stopped` |
-| Other sessions | Sessions you started by hand. Hidden when there are none. | `claude agents --json` rows that are not in any runs file |
 
 The right pane is a **live preview** of the selected row:
 
@@ -222,7 +221,6 @@ If the scheduler is not running, a banner says so. Upcoming rows stay visible.
 | `w` | Watch: full-screen live output, refreshed every 2 seconds. `f` toggles follow. `enter` attaches. `esc` goes back. |
 | `r` | Run the task now |
 | `x` | Stop the session |
-| `a` | Link a hand-started session to a task |
 | `/` | Filter |
 
 ### Tasks
@@ -392,7 +390,7 @@ Done when:
 - [ ] `w` opens a full-screen live view that refreshes every 2 seconds. `esc` returns.
 - [ ] In Tasks, a task with 3 sessions lists all 3. `enter` attaches to the selected one. `w` watches it. `f` forks it.
 - [ ] After you leave an attached session, the TUI is back and its state is intact.
-- [ ] Sessions you started by hand appear under Other sessions, and `a` links one to a task.
+- [ ] A task with sessions working or waiting shows how many are live. Sessions orch did not start are not shown.
 - [ ] `n`, `e`, `r`, `x`, `d`, `s`, `/` work as in section 8.
 - [ ] A notification appears when a linked session becomes `blocked`, `done` or `failed`.
 - [ ] `ctrl+o` in the form shows an improved prompt. You can accept or reject it.

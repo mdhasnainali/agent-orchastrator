@@ -134,8 +134,6 @@ func (a *App) logOf(s Sess) []string {
 	switch {
 	case a.live == nil:
 		return s.Log
-	case s.Hand:
-		return []string{"Started by hand in another terminal.", "orch cannot show its output."}
 	case s.ID == "":
 		return []string{"Chat closed. Press enter to open it."}
 	}
@@ -154,7 +152,7 @@ func (a *App) wantLog() string {
 	if a.mode == mWatch {
 		t, s, ok = a.watchT, a.watchS, true
 	}
-	if !ok || t >= len(a.tasks) || s >= len(a.tasks[t].Sessions) || a.tasks[t].Sessions[s].Hand {
+	if !ok || t >= len(a.tasks) || s >= len(a.tasks[t].Sessions) {
 		return ""
 	}
 	return a.tasks[t].Sessions[s].ID
@@ -183,9 +181,6 @@ func (a *App) act(start string, fn func() (string, error)) tea.Cmd {
 
 func (a *App) attach(t, s int) tea.Cmd {
 	sess := a.tasks[t].Sessions[s]
-	if sess.Hand {
-		return a.setToast("Started by hand in another terminal. Open it there.")
-	}
 	args := []string{"--resume", sess.Session}
 	if sess.ID != "" {
 		args = []string{"attach", sess.ID}
@@ -258,41 +253,4 @@ func (a *App) stop() tea.Cmd {
 	}
 	id, name := a.tasks[t].Sessions[s].ID, a.tasks[t].ID
 	return a.act("", func() (string, error) { return "Stopped " + name, a.live.R.Claude.Stop(id) })
-}
-
-func (a *App) linkView(h int) string {
-	var lines []string
-	for i, t := range a.src {
-		mark := " "
-		if i == a.linkCur {
-			mark = a.p.Fg(a.p.T.BorderFocus).Bold(true).Render("▌")
-		}
-		lines = append(lines, mark+a.p.Fg(a.p.T.Secondary).Bold(true).Render(t.ID)+" "+a.p.Plain(t.Title))
-	}
-	lines = append(lines, "", a.p.Muted("enter links · esc cancels"))
-	return a.p.Popup("Link this session to a task", window(lines, a.linkCur, max(h-6, 3)), a.w, h, min(a.w, 56))
-}
-
-// linkKey picks the task for a hand-started session and writes a "linked" line to its runs file.
-func (a *App) linkKey(m tea.KeyPressMsg) tea.Cmd {
-	switch m.String() {
-	case "esc":
-		a.overlay = oNone
-	case "up", "k":
-		a.linkCur = clamp(a.linkCur-1, len(a.src))
-	case "down", "j":
-		a.linkCur = clamp(a.linkCur+1, len(a.src))
-	case "enter":
-		a.overlay = oNone
-		t, s, ok := a.current()
-		if !ok || !a.tasks[t].Hand {
-			return nil
-		}
-		sess, target, store := a.tasks[t].Sessions[s], a.src[clamp(a.linkCur, len(a.src))], a.live.R.Store
-		return a.act("", func() (string, error) {
-			run := task.Run{Run: store.NextRun(target.ID), Trigger: "linked", SessionID: sess.Session, ShortID: sess.ID}
-			return "Linked to " + target.ID + " as run " + fmt.Sprint(run.Run), store.AppendRun(target.ID, run)
-		})
-	}
-	return nil
 }

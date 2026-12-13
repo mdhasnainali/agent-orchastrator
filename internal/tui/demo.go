@@ -20,14 +20,12 @@ type Sess struct {
 	ID      string // short id; empty when Claude no longer lists the session
 	Session string // full session id
 	Started time.Time
-	Hand    bool // started by hand: no logs, no attach
 }
 
 type Task struct {
 	ID, Title, Project, Model, Effort, Access, Schedule, Next, Prompt string
 	Count                                                             int
 	Scheduled, Done                                                   bool
-	Hand                                                              bool // a session you started by hand (not a task)
 	Sessions                                                          []Sess
 }
 
@@ -38,7 +36,7 @@ type Row struct {
 	Info, When string
 }
 
-var sectionOrder = []string{"NEEDS YOU", "RUNNING", "UPCOMING", "RECENT", "OTHER SESSIONS"}
+var sectionOrder = []string{"NEEDS YOU", "RUNNING", "UPCOMING", "RECENT"}
 
 var flakyLog = []string{
 	"Running pytest tests/test_retry.py -k backoff, 20 runs",

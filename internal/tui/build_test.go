@@ -40,14 +40,17 @@ func TestBuild(t *testing.T) {
 	for _, r := range snap.Rows {
 		sections[r.Section]++
 	}
-	if sections["NEEDS YOU"] != 1 || sections["UPCOMING"] != 8 || sections["OTHER SESSIONS"] != 1 || sections["RECENT"] != 0 {
+	if sections["NEEDS YOU"] != 1 || sections["UPCOMING"] != 8 || sections["RECENT"] != 0 {
 		t.Errorf("sections = %v", sections)
 	}
 	if want := "in 19h"; snap.Tasks[1].Next[:6] != want {
 		t.Errorf("Next = %q, want prefix %q", snap.Tasks[1].Next, want)
 	}
-	if h := snap.Tasks[2]; !h.Hand || !h.Sessions[0].Hand {
-		t.Errorf("hand session not marked: %+v", h)
+	if len(snap.Tasks) != 2 {
+		t.Errorf("sessions not started by orch must not be listed: %d tasks", len(snap.Tasks))
+	}
+	if n := liveCount(snap.Tasks[0]); n != 1 {
+		t.Errorf("liveCount = %d, want 1", n)
 	}
 }
 
@@ -71,42 +74,6 @@ func TestLiveRenders(t *testing.T) {
 		e.Update(loadedMsg{})
 		press(e, "2", "w", "x", "enter")
 		e.render()
-	}
-}
-
-func TestLinkHandSession(t *testing.T) {
-	store := task.Store{Dir: t.TempDir()}
-	tk := task.Task{Title: "Target", Prompt: "p", Enabled: true}
-	store.Save(&tk)
-	now := time.Now()
-	agents := []claudecli.Session{{ID: "h1", SessionID: "hand-1", Name: "mine", Kind: "background", State: "done", StartedAt: now.UnixMilli()}}
-	snap := Build([]task.Task{tk}, func(string) []task.Run { return nil }, agents, now)
-
-	a := NewLive(Live{R: runnerWithStore(store)})
-	a.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	a.Update(loadedMsg{snap: snap, daemon: true})
-	press(a, "j") // the only rows: Upcoming none, Other sessions 1 -> cursor already on it
-	a.homeCur = len(a.visibleRows()) - 1
-	press(a, "a")
-	if a.overlay != oLink {
-		t.Fatal("link overlay did not open")
-	}
-	cmd := a.linkKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-	var run func(tea.Cmd)
-	run = func(c tea.Cmd) {
-		if c == nil {
-			return
-		}
-		if b, ok := c().(tea.BatchMsg); ok {
-			for _, x := range b {
-				run(x)
-			}
-		}
-	}
-	run(cmd)
-	runs, _ := store.ReadRuns(tk.ID)
-	if len(runs) != 1 || runs[0].Trigger != "linked" || runs[0].SessionID != "hand-1" {
-		t.Fatalf("runs = %+v", runs)
 	}
 }
 

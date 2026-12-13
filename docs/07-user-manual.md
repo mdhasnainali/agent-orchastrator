@@ -167,7 +167,7 @@ Review list: see `05-tui-design.md`, section 13.
 
 Run `orch` with no arguments. It opens the same screens as the demo, with your real tasks and sessions. It reads `claude agents --json` every 2 seconds (5 seconds over SSH).
 
-- **Home.** Needs you, Running, Upcoming (the next 8 scheduled runs, computed from your cron lines), Recent (last 24 hours) and Other sessions (sessions you started by hand). The right pane shows live output from `claude logs`.
+- **Home.** Needs you, Running, Upcoming (the next 8 scheduled runs, computed from your cron lines) and Recent (last 24 hours). Sessions that orch did not start are not shown. The right pane shows live output from `claude logs`.
 - **Tasks.** All tasks, with all sessions of the selected task.
 
 Keys that act on real data:
@@ -184,9 +184,7 @@ Keys that act on real data:
 
 `orch` sends a desktop notification when a session of one of your tasks becomes `blocked`, `done` or `failed`. The first read after you start sends nothing.
 
-Sessions you started by hand show their state but no output. Open them in their own terminal.
-
-Press `a` on an Other sessions row to link it to a task. Edits to task files show up at once (a file watcher).
+On the Tasks tab, a task that has sessions working or waiting for you shows how many, for example `2 live`. Edits to task files show up at once (a file watcher).
 
 ## 9c. The scheduler
 

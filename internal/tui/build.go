@@ -105,7 +105,6 @@ func Build(tasks []task.Task, runsOf func(id string) []task.Run, agents []claude
 	for _, s := range agents {
 		byID[s.SessionID] = s
 	}
-	owned := map[string]bool{}
 	snap := Snapshot{Src: tasks}
 	var ups []upcoming
 	for i, t := range tasks {
@@ -117,7 +116,6 @@ func Build(tasks []task.Task, runsOf func(id string) []task.Run, agents []claude
 			if r.SessionID == "" {
 				continue
 			}
-			owned[r.SessionID] = true
 			vt.Count++
 			at, _ := time.Parse(time.RFC3339, r.At)
 			sess := Sess{Run: r.Run, When: dayWord(at, now), Trigger: r.Trigger, Short: r.ShortID, ID: r.ShortID,
@@ -173,29 +171,6 @@ func Build(tasks []task.Task, runsOf func(id string) []task.Run, agents []claude
 	}
 	for _, u := range ups {
 		snap.Rows = append(snap.Rows, Row{"UPCOMING", u.task, -1, until(u.at.Sub(now)), u.at.Format("Mon 15:04")})
-	}
-	// Sessions you started by hand.
-	var hand []claudecli.Session
-	for _, s := range agents {
-		if !owned[s.SessionID] {
-			hand = append(hand, s)
-		}
-	}
-	sort.Slice(hand, func(a, b int) bool { return hand[a].StartedAt > hand[b].StartedAt })
-	if len(hand) > 8 {
-		hand = hand[:8]
-	}
-	for _, s := range hand {
-		at := time.UnixMilli(s.StartedAt)
-		st := sessionState(s)
-		why := ""
-		if st == ui.Needs {
-			why = "waiting for you"
-		}
-		snap.Tasks = append(snap.Tasks, Task{ID: "·", Title: s.Name, Project: s.Cwd, Model: "—", Effort: "—", Hand: true, Count: 1,
-			Sessions: []Sess{{Run: 1, When: dayWord(at, now), Trigger: "by hand", State: st, Short: s.ID, ID: s.ID,
-				Session: s.SessionID, Age: ago(now.Sub(at)), Started: at, Why: why, Hand: s.Kind != "background"}}})
-		snap.Rows = append(snap.Rows, Row{"OTHER SESSIONS", len(snap.Tasks) - 1, 0, strings.ToLower(badgeWord(st)), ""})
 	}
 	if len(ups) > 0 {
 		u := ups[0]

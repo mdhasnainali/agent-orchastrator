@@ -11,6 +11,16 @@ import (
 )
 
 // taskState is the symbol of a task row: its live session, else its own kind.
+// liveCount is how many sessions of the task are working or waiting for you.
+func liveCount(t Task) (n int) {
+	for _, s := range t.Sessions {
+		if s.State == ui.Working || s.State == ui.Needs {
+			n++
+		}
+	}
+	return n
+}
+
 func taskState(t Task) ui.State {
 	best := ui.Todo
 	for _, s := range t.Sessions {
@@ -44,11 +54,16 @@ func (a *App) taskLines(iw int, focused bool) (lines []string, sel int) {
 		if iw >= 50 {
 			extra = t.Project
 		}
-		tw := max(iw-3-4-len(extra)-2, 8)
+		tw := max(iw-3-12-len(extra)-2, 8)
 		_, _, c := a.p.Badge(state)
+		live := ""
+		if n := liveCount(t); n > 0 {
+			live = fmt.Sprintf("%d live", n)
+		}
 		text := func(s bool) string {
 			return a.p.Seg(t.ID+" ", a.p.T.Secondary, true, s) + a.p.Seg(plainFit(t.Title, tw-2-len(t.ID))+" ", a.p.T.Text, s, s) +
 				a.p.Seg(plainFit(extra, len(extra)+2), a.p.T.Info, false, s) +
+				a.p.Seg(fmt.Sprintf("%-8s", live), c, true, s) +
 				a.p.Seg(fmt.Sprintf("×%-3d", t.Count), c, false, s)
 		}
 		if n == cur {
@@ -134,7 +149,7 @@ func (a *App) detailPanel(w, h int, focused bool) string {
 	}
 	lines = append(lines, a.p.Fg(a.p.T.Border).Render("╰"+strings.Repeat("─", iw-2)+"╯"), "")
 	hint := "⏎ attach · w watch · f fork"
-	title := a.p.Fg(a.p.T.Secondary).Bold(true).Render(fmt.Sprintf("SESSIONS · %d", t.Count))
+	title := a.p.Fg(a.p.T.Secondary).Bold(true).Render(fmt.Sprintf("SESSIONS · %d", t.Count) + liveSuffix(t))
 	if iw >= 60 {
 		title = ui.Fit(title, iw-len(hint)+0) + a.p.Muted(hint)
 	}
@@ -156,4 +171,11 @@ func (a *App) detailPanel(w, h int, focused bool) string {
 	}
 	lines = append(lines, window(rows, cur, rowsRoom)...)
 	return a.p.Panel(t.ID+" · "+t.Title, lines, w, h, focused)
+}
+
+func liveSuffix(t Task) string {
+	if n := liveCount(t); n > 0 {
+		return fmt.Sprintf(" · %d live", n)
+	}
+	return ""
 }
