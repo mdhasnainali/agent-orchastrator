@@ -85,7 +85,8 @@ func BuildArgs(s Spec) ([]string, error) {
 	if !s.Isolate {
 		a = append(a, "--settings", `{"worktree":{"bgIsolation":"none"}}`)
 	}
-	return append(a, s.Prompt), nil
+	// "--": list flags (--allowedTools, --add-dir) would take the prompt, and a prompt may start with "-".
+	return append(a, "--", s.Prompt), nil
 }
 
 // Client runs the claude program.

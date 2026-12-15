@@ -13,17 +13,17 @@ func TestBuildArgs(t *testing.T) {
 		want []string
 	}{
 		{"new minimal", Spec{Name: "T1-a-r1", Prompt: "hi", Isolate: true},
-			[]string{"--bg", "--name", "T1-a-r1", "hi"}},
+			[]string{"--bg", "--name", "T1-a-r1", "--", "hi"}},
 		{"new full", Spec{Name: "T1-a-r1", Prompt: "hi", Model: "sonnet", Effort: "high",
 			Permission: "dontAsk", AllowedTools: []string{"Read", "Bash(git *)"}, AddDirs: []string{"/x"}, Isolate: true},
 			[]string{"--bg", "--name", "T1-a-r1", "--model", "sonnet", "--effort", "high",
-				"--permission-mode", "dontAsk", "--add-dir", "/x", "--allowedTools", "Read,Bash(git *)", "hi"}},
+				"--permission-mode", "dontAsk", "--add-dir", "/x", "--allowedTools", "Read,Bash(git *)", "--", "hi"}},
 		{"no isolate", Spec{Name: "n", Prompt: "p"},
-			[]string{"--bg", "--name", "n", "--settings", `{"worktree":{"bgIsolation":"none"}}`, "p"}},
+			[]string{"--bg", "--name", "n", "--settings", `{"worktree":{"bgIsolation":"none"}}`, "--", "p"}},
 		{"resume", Spec{Start: "resume", BaseSession: "abc", Prompt: "p", Isolate: true},
-			[]string{"--resume", "abc", "--bg", "p"}},
+			[]string{"--resume", "abc", "--bg", "--", "p"}},
 		{"fork", Spec{Start: "fork", BaseSession: "abc", Prompt: "p", Model: "opus", Isolate: true},
-			[]string{"--resume", "abc", "--fork-session", "--bg", "--model", "opus", "p"}},
+			[]string{"--resume", "abc", "--fork-session", "--bg", "--model", "opus", "--", "p"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
