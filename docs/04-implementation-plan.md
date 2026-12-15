@@ -40,8 +40,7 @@ optimizer_model: sonnet                # used by "optimize prompt"
 claude_path: ""                        # empty = find `claude` on PATH
 editor: ""                             # empty = $VISUAL, then $EDITOR, then vi
 theme: auto                            # auto | omarchy | terminal | none
-icons: unicode                         # unicode | ascii | nerd
-mouse: true
+icons: unicode                         # unicode | ascii
 reduce_motion: false
 models: [fable, opus, sonnet, haiku]   # choices in the form; "custom…" is always added
 projects:
@@ -66,8 +65,10 @@ A Markdown file. The frontmatter holds the settings. The body is the prompt.
 id: T12
 title: Fix flaky test
 kind: code                  # code | personal | learn
-status: todo                # todo | doing | review | done
+status: todo                # todo | review | done; orch sets review when a run starts
 project: previa-api         # key in config.yaml; gives the working directory
+repos: [be, fe]             # a project with more repos: one session each
+lead: fe                    # the repo whose session gets the prompt; empty = the first repo
 model: sonnet               # empty = Claude's default
 effort: high                # low | medium | high | xhigh | max; empty = default
 permission: acceptEdits     # manual | acceptEdits | auto | dontAsk | plan
@@ -97,7 +98,7 @@ Rules:
 
 ## 5. The runs file: all sessions of a task
 
-`T12.runs.jsonl` is append-only. One JSON object per line. It holds ids only, never chat text. Every line is one run of the task.
+`T12.runs.jsonl` is append-only. One JSON object per line. It holds ids, never chat text. Every line is one run of the task. A tweak run is the one exception: its lines also have `prompt`, the text you typed.
 
 ```json
 {"at":"2026-12-13T14:32:02+06:00","run":3,"trigger":"manual","session_id":"60edf752-63f3-4084-ba2d-c76365d92bfe","short_id":"60edf752"}
@@ -106,9 +107,12 @@ Rules:
 {"at":"2026-12-15T09:10:44+06:00","run":5,"trigger":"manual","session_id":"a65f1cf0-...","short_id":"a65f1cf0"}
 ```
 
-- `trigger` is `manual` or `schedule`.
+- `trigger` is `manual`, `schedule`, `continue` or `new`. The last two are tweak runs, one line per session you picked; all lines of one tweak share the run number. A `continue` line has the same `session_id` as the line it continues.
+- `prompt` is only on tweak runs. The prompt versions of a task are the task prompt (v1), then one per tweak run in file order. They live here, not in Claude's session files, because Claude deletes old session files.
+- A `continue` line keeps the name of the session it resumes. A `new` line gets `<name>-r<run>`, from the name of the session it came from. The `dir` is always that session's folder, so a new session works in the same worktree.
 - `run` counts the runs of this task. The session name is `<id>-<slug>-r<run>`, for example `T12-fix-flaky-test-r3`.
 - A skipped scheduled run has `skipped` and no session. It still counts as handled, so the daemon does not try again.
+- **Task status.** The task file stores `todo`, `review` or `done`. The runner writes `review` when it starts a run of a task that does not repeat, so a finished run waits for you in Review. It reads the file again before it writes, so an edit made in between is kept. `d` and `t` in the TUI write `done` and `todo`. "Working" is never stored: it comes from the live sessions, so it cannot go stale. Tasks with a cron schedule keep their status and stay off the Home board.
 - The state of each session is not stored. `orch` joins `session_id` with `claude agents --json --all`. A session that Claude no longer lists is shown as "Chat only". `enter` then runs `claude --resume`.
 
 ## 6. The prompt form
@@ -169,6 +173,8 @@ All of this lives in `internal/claudecli`. Commands run with the project path as
 
 `[common]` = `--model <model> --effort <effort> --permission-mode <permission> [--add-dir <dir>]... [--allowedTools "<tools>"]`
 
+The prompt is always the last argument, after `--`. Without it, `--allowedTools` and `--add-dir` (they take a list) take the prompt as one more value, and a prompt that starts with `-` is read as a flag (checked with `claude` 2.1.341).
+
 | Action | Command |
 |---|---|
 | Run, start `new` | `claude --bg --name <id>-<slug>-r<n> [common] "<prompt>"` |
@@ -193,7 +199,7 @@ Details:
 
 The full look (colors, symbols, sizes, states) is in `05-tui-design.md`. This section is what each screen does.
 
-Tabs: `Home`, `Tasks`, then `Calendar` and `Learn` in M4. `1` to `4` or `[` and `]` switch tabs. `Home` shows a count of sessions that need you.
+Tabs: `Home`, `Projects`, `Tasks`, then `Calendar` and `Learn` in M4. `1` to `5` or `[` and `]` switch tabs. `Home` shows a count of sessions that need you.
 
 ### Home: the dashboard
 

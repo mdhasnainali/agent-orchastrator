@@ -12,7 +12,7 @@ Facts here were checked against Claude Code 2.1.341 on your machine and Anthropi
 | Thing | Who keeps it | Where |
 |---|---|---|
 | Task: title, prompt, model, effort, permissions, schedule | `orch` | One Markdown file per task |
-| Which sessions a task started (many per task) | `orch` | One small `.runs.jsonl` file per task, ids only |
+| Which sessions a task started (many per task) | `orch` | One small `.runs.jsonl` file per task: ids, plus the prompt of each tweak run |
 | Chat history | Claude Code | `~/.claude/projects/...` |
 | Is a session working, blocked, done or failed | Claude Code | Asked live: `claude agents --json --all` |
 | Live output of a session | Claude Code | Asked live: `claude logs <id>` |
@@ -103,7 +103,7 @@ Rules `orch` follows:
 ```
  You
   |
-  +--> orch (TUI: Home, Tasks, Calendar, Learn)
+  +--> orch (TUI: Home, Projects, Tasks, Calendar, Learn)
   +--> orch run / ls / sessions ...
           |
           v
@@ -144,6 +144,30 @@ Every task has a `start` field.
 One lock rule. The docs warn that two processes on one session write to one transcript and "messages from one of them can be missing". So `orch` never resumes a session that is still `working`. A manual run asks you to fork instead. A scheduled run is skipped, and the skip is written to the runs file.
 
 A task can have many sessions: each manual run, each scheduled run, each fork, and each hand-started session you link to it. All of them are listed on the task.
+
+## 9b. Projects, repos and sessions
+
+A project is a name for one or more git repos. A task may have no project; then it has its own `dir` and runs there. Daily summaries are this kind.
+
+A task with a project picks its repos in `repos:`. A run starts one session per repo, and each session gets its own worktree on a new branch. The branch name and the session name are the same: `[prefix-]<task-slug>-<hash>`. The prefix is set per repo in `config.yaml`. The hash is 4 random hex characters, and all sessions of one run share it. Sessions find each other by name, so two names in one run must differ: when two repos have no prefix, the second one gets its repo name in front (`fe-add-login-a1b2`). The runs file stores `repo`, `name` and `dir` for each session, so a branch maps back to its task and run.
+
+The lead is the repo in `lead:` (the form calls it "Prompt to"), or the first repo in `repos:` when `lead:` is empty. It gets the task prompt plus the names and folders of the other sessions. The others get a short fixed prompt: do nothing until the lead writes to you. Claude sessions can message each other by session name, so the lead gives the work out. Reason for a fixed prompt: a background session needs some prompt to start. The peers start first and the lead last, so the peers already exist when the lead looks for them.
+
+Two repo layouts. `orch` detects the layout of each repo; `layout:` in the repo config overrides it.
+
+| Layout | How to tell | How `orch` makes a worktree |
+|---|---|---|
+| `bare` | `git -C "$(git rev-parse --git-common-dir)" rev-parse --is-bare-repository` prints `true`. The repo is a `.git` folder with one folder per branch next to it. | `wt switch --create <name> --no-cd --yes` (worktrunk). Always, even when the task has `isolate: false`, because the repo root has no checkout. |
+| `clone` | The same command prints `false`. | `git worktree add -b <name> <repo>/.claude/worktrees/<name>`, only when the task has `isolate: true`. |
+
+An explicit `layout: clone` on a folder that is not a git repo runs in place. A repo can also have a `remote:` git URL. The Projects form clones it into `path` when the folder is missing or empty, and for a worktrunk repo it then makes the default-branch worktree with `wt` and starts `claude` in it. For a bare repo in a `.git` folder, orch passes `WORKTRUNK_WORKTREE_PATH` to `wt`, so a worktree is `<folder>/<branch>`. A run never clones: the folder must exist. A folder that is not a git repo runs in place, with the same naming. `orch doctor` shows the layout of every repo.
+
+Known limits:
+- A run that fails part way leaves the worktrees it already made. The error lists them. Remove them with `wt remove <branch>` (bare) or `git worktree remove` (clone).
+- `wt` project hooks (install, copy `.env`) run on the first start, so a first run can take minutes. `orch` waits up to 10 minutes.
+- A task's own `start: resume` or `start: fork` starts one session only, in the folder of the session it continues.
+
+A tweak works on the sessions a task already has. For each repo it takes the newest session, and you pick Continue (`claude --resume <id> --bg`: the same session id goes on), New (a fresh session in the same folder, with the task prompt and a note that earlier work is there) or Skip. It uses the same lead rule as a first run: the session you pick in "Prompt to" gets your prompt and the names of the other picked sessions; those start first and wait for its message. A skipped session does not run, so the lead is not told about it. A continue writes a new runs line with the same session id; the older line then shows "continued in run N" and is not counted twice.
 
 ## 10. Main flows
 

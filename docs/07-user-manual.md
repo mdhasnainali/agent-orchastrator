@@ -32,6 +32,19 @@ projects:
 
 A project is a name for a folder. Claude runs inside that folder.
 
+A project can have more than one repo. Give each repo a name, and an optional `prefix` for branch and session names:
+
+```yaml
+projects:
+  abc:
+    repos:
+      be:  { path: ~/work/abc/be }
+      fe:  { path: ~/work/abc/fe, prefix: fe }
+      ats: { path: ~/work/abc/ats, prefix: ats, layout: bare, remote: git@github.com:you/ats.git }   # layout (bare or clone) and remote are optional
+```
+
+In a task, `repos: [be, fe]` starts one session per repo. The lead repo gets the prompt: pick it in the form as "Prompt to" (`lead: fe` in the file; empty means the first repo). The others wait for its message, then the sessions talk to each other by session name. Names look like `add-login-a1b2` (no prefix) and `fe-add-login-a1b2`. When two repos have no prefix, the second one gets its repo name in front, so the names differ. A task can also have no project: set `dir: /some/folder` instead. `orch doctor` shows if each repo is a bare repo or a normal clone. See docs/01-architecture.md, section 9b.
+
 Open `claude` once in each project folder and accept the trust question. Without this, `claude --bg` stops with `Workspace not trusted`.
 
 Other settings you may change (all are optional):
@@ -109,7 +122,7 @@ States you will see: `working`, `blocked` (waiting for you), `done`, `failed`, `
 
 A task is one Markdown file, for example `~/.local/share/orch/tasks/t1-fix-flaky-test.md`. The settings are at the top. The prompt is the body. You can edit it by hand in any editor. The format is in `04-implementation-plan.md`, section 4.
 
-Next to it is `T1.runs.jsonl`. One line per run. It holds ids only, never chat text. Do not edit it. `orch` uses it to find the sessions of a task.
+Next to it is `T1.runs.jsonl`. One line per run. It holds ids, never chat text. The one exception is a tweak run: its line also keeps the prompt you typed, so you can read every prompt version later. Do not edit it. `orch` uses it to find the sessions of a task.
 
 `orch` rewrites a task file when you save the form. It can drop comments you wrote in the settings part.
 
@@ -147,10 +160,11 @@ Keys:
 
 | Key | Action |
 |---|---|
-| `1` to `4`, `[` `]` | Switch tab: Home, Tasks, Calendar, Learn |
+| `1` to `5`, `[` `]` | Switch tab: Home, Projects, Tasks, Calendar, Learn |
 | `↑ ↓` or `j k` | Move |
 | `w` | Watch: full-screen live output. `f` follow, `esc` back |
 | `x` | Stop a session. A popup asks first. The default is No |
+| `D` | Delete a task. A popup asks first. Its chats stay in Claude |
 | `n` | New task form |
 | `tab` | Tasks: move between the task list and its sessions |
 | `→` or `l` | Tasks, narrow window: open the sessions page |
@@ -171,19 +185,57 @@ Review list: see `05-tui-design.md`, section 13.
 
 Run `orch` with no arguments. It opens the same screens as the demo, with your real tasks and sessions. It reads `claude agents --json` every 2 seconds (5 seconds over SSH).
 
-- **Home.** Needs you, Running, Upcoming (the next 8 scheduled runs, computed from your cron lines) and Recent (last 24 hours). Sessions that orch did not start are not shown. The right pane shows live output from `claude logs`.
-- **Tasks.** All tasks, with all sessions of the selected task.
+- **Footer.** The keys of the screen you are on. On a wide window, the right end shows how many tokens today's sessions used.
+- **Home.** The board, or the Activity list. `v` switches between them. The header line at the top shows how many sessions need you and how many run. Each board card shows the title, the task id, the project, how many times it ran, and its state.
+  - **Board.** Four columns: To do, Working, Review, Done. Each task is one card. The card shows the id and the project in its border, then the title, a state line, and the model, effort, prompt version and number of runs. Tasks that repeat (a cron schedule) never show on the board; find them in the list view and on the Tasks tab. `←` `→` pick a column, `↑` `↓` pick a card, `enter` opens the task page. On a window under 100 columns, the board shows one column at a time, with all four named on top.
+    - **To do**: tasks that did not run yet, and tasks you sent back with `t`. A task with a set time (`at:`) shows `◆` and the time. A task that already ran shows `↺ ran 2×`.
+    - **Working**: tasks with a session that works or waits for you. The ones that need you come first, with `▲`.
+    - **Review**: a run ended and you did not accept it yet. The state line says how the last run ended: `✓ finished`, `✗ failed` or `■ stopped`.
+    - **Done**: tasks you marked done with `d`, newest run first.
+  - **Activity list.** Needs you, Running, Upcoming (the next 8 scheduled runs, computed from your cron lines) and Recent (last 24 hours). Sessions that orch did not start are not shown. On a window 100 columns wide or more, the right side has a Projects panel (projects that need you first, then busy ones, each with its running count and next run; tasks with no project get a "no project" row) above the live output from `claude logs`. For a session that is done, that pane shows its numbers and Claude's last reply instead, because `claude logs` of a closed chat is only raw screen text.
+- **Tasks.** All tasks, with all sessions of the selected task. Press `enter` on a task to open its page:
+  - **Usage** of all its sessions added up: how many sessions, the models that answered, replies and tool calls, total time, tokens (input, output, cache read, cache write), and how full the context window was at the last reply of the selected session.
+  - **The session table**: one row per run, with its state, model, tokens, context use (`CTX`) and time.
+  - **Below the table**, the same numbers for the selected session, plus its branch, its folder and Claude's last reply.
+
+  On the page, `↑` `↓` pick a session, `a` attaches to it, `c` tweaks it, `x` stops it (asks first), `w` watches it, `f` forks it, `r` runs the task again, `P` shows every prompt version, and `esc` goes back. When a task has tweaks, the prompt box shows the newest version, and the line under the table says which version the selected run got.
+
+  The numbers come from the session files that Claude Code keeps in `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`). A session whose file is gone shows `—`. The files do not say how big the context window was, so orch measures against 200k, or 1M once the context is bigger than 200k.
+
+**Review, then done.** A task that does not repeat moves to Review when a run starts (the task file gets `status: review`). When the run ends, look at the result. Then pick one:
+
+1. It is good: press `d`. The task goes to Done. `d` on a done task takes it back to Review (or to To do if it never ran).
+2. It needs a change: press `c` to tweak it. Pick what each session does, write the new prompt, and press Send. The task goes to Working, and back to Review when the run ends.
+3. Do it later: press `t`. The task goes back to To do, with the `↺ ran` mark.
+
+**Tweak.** The box lists one row per session: for a project task, the newest session of each repo the task uses (a task with 2 of the project's 5 repos shows 2 rows). Each row shows the run, the state and `ctx`, how full that session's context window is. Use it to pick one way per row with `←` `→`:
+
+- **Continue**: the same session goes on (`claude --resume <id> --bg`, same session id). It keeps everything it knows, and its context keeps growing.
+- **New**: a fresh session with an empty context, in the same folder. It is told the task prompt and that earlier work is in the folder.
+- **Skip**: this session gets nothing and does not run.
+
+With two sessions or more, **Prompt to** picks the one that gets your prompt; the row shows `← prompt`. It also gets the names of the other picked sessions. Those start first and wait for its message, then the sessions talk to each other, as in a first run. A line under "Prompt to" says what Send will do, for example "be (continue) gets the prompt; fe (new) waits for its message". The prompt cannot go to a session on Skip.
+
+`tab` moves from the rows to "Prompt to", the prompt, then `[ Send ]` and `[ Cancel ]`; `enter` presses a button. All picked sessions start as one new run, in their own folders (the worktree of each repo). A row whose session still works or waits for you starts on Skip, and Continue is refused for it; pick New, or wait. `esc` with text in the box asks first. On a small window the box hides its help lines, so Send stays on screen.
+
+**Prompt versions.** v1 is the task prompt. Each tweak adds the next version, v2, v3 and so on. Press `P` to see all of them in full, each with its run, the way it was sent (continue or new) and the time. A tweak that went to two repos is one version. The tweak prompts are kept in the runs file, so they stay after Claude cleans up old sessions. v1 is read from the task file, so if you edit the task prompt later, v1 shows the new text.
 
 Keys that act on real data:
 
 | Key | Action |
 |---|---|
-| `enter` | Attach to the session. When you leave, you are back in `orch`. On an Upcoming row it opens the task. A session Claude no longer lists opens with `claude --resume`. |
+| `enter` | Open. On the Home board, it opens the task page of the card. In the Home list, it opens the task page of the row, with that session selected. On the Tasks list, it opens the task page. `enter` never attaches. |
+| `v` | Home: switch between the board and the list |
+| `a` | Attach to the session: its chat fills the terminal. A session Claude no longer lists opens with `claude --resume`. |
+| `ctrl+]` or `ctrl+z` | Inside an attached session: detach and go back to `orch`. A background session keeps running; press `a` to attach again. A chat opened with `--resume` is closed (its conversation is kept). |
 | `r` | Run the task now |
-| `f` | Tasks: run again as a fork of the selected session |
+| `f` | Tasks and board: run again as a fork of the selected session, with the task prompt |
+| `c` | Tweak: send a new prompt to the task's sessions, one way per repo (Continue, New or Skip), and pick which one gets the prompt |
+| `P` | Show every prompt version of the task |
 | `x` | Stop the session (asks first) |
 | `n` / `e` | New task / edit task. The form opens in the app. |
-| `d` | Tasks: mark the task done, or not done |
+| `d` | Tasks and board: mark the task done. On a done task: back to Review (To do if it never ran) |
+| `t` | Tasks and board: move the task back to To do |
 | `w` | Watch the live output full screen |
 
 `orch` sends a desktop notification when a session of one of your tasks becomes `blocked`, `done` or `failed`. The first read after you start sends nothing.
@@ -207,9 +259,11 @@ Rules:
 
 - The daemon wakes every 30 seconds. Only one daemon can run (a lock file).
 - A run is due when the latest cron tick is newer than the last line of the runs file. `catchup: skip` allows 2 minutes of delay. `catchup: run_once` allows 24 hours.
-- At most `max_live_sessions` sessions work at the same time. A due task waits.
+- At most `max_live_sessions` sessions work at the same time. A due task waits, and you get one notification. If no session is free before its time is over, a skipped line is written to the runs file.
+- A run that did not start (skipped, or the start failed) sends a notification and shows in red on the task page.
+- The daemon reads `config.yaml` again at every wake-up, so a project you add is known at once.
 - A task with `start: resume` is skipped while its base session is working. The skip is written to the runs file.
-- Two failed scheduled runs in a row turn the schedule off and send a notification. Turn it on again in the form.
+- Two failed scheduled runs in a row turn the schedule off and send a notification. Turn it on again in the form: a save starts the count from zero, so only failures after it count.
 - Each day, finished scheduled sessions older than `cleanup_scheduled_after_days` are removed from Claude's list with `claude rm`. The chat stays.
 - When the daemon runs, it sends the notifications. The app sends none.
 
@@ -220,6 +274,39 @@ Rules:
 `orch template init` writes two starter prompts (`morning-brief`, `weekly-review`) into `~/.config/orch/templates/`. Any `*.md` file there is a template. The first field of the form, "Start from", lists them.
 
 In the form, `ctrl+o` sends your draft to `claude -p` (uses a little quota) and puts the result in the prompt box. Press `ctrl+o` again to get your own text back.
+
+## 9d2. Projects tab
+
+Press `2`. The list is short on purpose: one row per project with the number of repos and tasks, what is busy now (`▲` needs you, `●` working), the last activity, the last finished run and the next planned run. Narrow windows drop the less important columns. "Last finished" is the start time of the latest run that ended well, because Claude does not say when a run ended.
+
+| Key | Action |
+|---|---|
+| `↑ ↓` or `j k` | Pick a project |
+| `enter` | Open the project page |
+| `n` | New project |
+| `e` | Edit the selected project |
+| `x` | Delete it. A popup asks first. The default is No. Your repo folders are not touched |
+
+**The project page** has a summary on top (task counts, activity dates, defaults, and every repo with `bare` or `clone`, its folder and prefix; a folder that is gone shows `missing` in red). Below it are the tasks of this project. They work like the Tasks tab: `→` opens a task, `enter` attaches, `w` watches, `r` runs, `f` forks, `e` edits the task, `d` marks it done. Extra keys:
+
+| Key | Action |
+|---|---|
+| `n` | New task. The project is already filled in |
+| `p` | Edit this project (same editor as the list) |
+| `esc` | Back to the project list |
+
+The editor is a form. Fill in the name, pick the defaults for new tasks, and add repos. For each repo:
+
+- **Source.** `Local folder`: type the folder of a repo that is already on this machine. `Remote URL`: type a git URL (`git@github.com:you/app.git` or `https://…`) and the folder to clone into. When you save, git clones the URL if the folder is missing or empty. If the folder already has files, it is used as it is. The clone runs in your terminal, so git can ask for a password or a host key.
+- **Worktrunk.** `Yes`: the repo is a bare repo with one folder per branch, and every run makes its worktree with `wt`. A new remote is cloned that way. `No`: a normal repo with one checkout; a plain folder that is not a git repo also uses `No` and runs in place. Every repo answers this question. A repo with no `layout:` in `config.yaml` is detected when the form opens.
+- **After you save, for a Worktrunk repo.** If the repo is new in the project or was just cloned, orch runs `wt switch <default branch> --no-cd` to make the worktree of the default branch (no agent runs), then starts `claude` inside that folder. Claude asks its first questions there, for example "do you trust this folder". Accept, then leave Claude (`/exit`) to go back to orch. `wt` asks before it runs hooks that a new clone brings. Worktrees of a bare repo in a `.git` folder are made as `<folder>/<branch>`.
+- **Prefix.** Optional. Branch and session names start with it.
+
+`+ Add repo` adds another repo. `Remove this repo` removes one. A project with one repo can leave the repo name empty: it is called `main`. Move with `tab`, change a choice with `←` `→`, and press Save. `esc` with changes asks you to press `esc` again to discard. A save checks the name, the folders, the URL, the prefix and the layout, and moves the cursor to the first row with a problem. Only the `projects:` part of `config.yaml` changes. Your other settings stay.
+
+Tasks with no project are not on this tab. Find them on the Tasks tab.
+
+The scheduler (`orch daemon`) reads `config.yaml` once, when it starts. After you add a project, restart it before a scheduled task uses that project.
 
 ## 9e. Calendar, Learn and the vault (optional)
 
@@ -234,7 +321,7 @@ vault:
 - **Calendar** tab: two views. Press `v` to switch.
   - **Month.** A grid of the month. Each day is a tile. The more items a day has, the stronger the tile color. Under the number you see the counts: `◆` planned runs, `○` vault tasks (red when overdue), `✓` runs that finished, `✗` runs that failed. On a tall window each tile also lists its first items. The selected day is framed, and its full list is in the Day panel (wide window) or under the grid (narrow window).
   - **List.** Days in order, each with its items, time and "in 11h". `enter` on an item opens its task.
-  - Keys: `←` `↑` `↓` `→` move by day or week, `,` and `.` (or `pgup` `pgdn`) change month, `t` goes to today, `enter` in the month view opens the list at that day, and `n` starts a new task for the selected day.
+  - Keys: `←` `↑` `↓` `→` move by day or week, `,` and `.` (or `pgup` `pgdn`) change month, `t` goes to today, `enter` in the month view (or `o` in both views) opens the Tasks tab with only the tasks that run on the selected day (`esc` goes back to the calendar), `v` switches to the list, and `n` starts a new task for the selected day.
   - Planned runs come from your cron lines. Finished runs come from your sessions. Dated tasks come from the vault, if you turned it on.
 - **Learn** tab: notes in `00 Home/08 Life Planning/Tracks/` with a `track:` and a `next:` field. `enter` starts a session in the vault folder. The first prompt is the `next` text. The task file is saved in orch's own folder, not in the vault.
 - `orch vault ls` lists open task lines and shows soft warnings (more than 3 items today, more than 2 active tracks).

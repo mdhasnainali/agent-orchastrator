@@ -105,6 +105,7 @@ Five Omarchy themes are light (catppuccin-latte, flexoki-light, lupine, rose-pin
 | Ended | Stopped | `■` | `-` | `textMuted` | `stopped` |
 | Has a schedule | Scheduled | `◆` | `@` | `info` | (task field) |
 | Nothing running | To do | `○` | `o` | `textMuted` | (task field) |
+| A run ended, not accepted yet | Review | `◎` | `?` | `secondary` | (task field `status: review`) |
 
 The symbol in a task row is the live session's state. With no live session it is `◆` for a scheduled task, `○` for a task to do, and a muted `✓` for a done task. All symbols are common Unicode shapes with one cell of width. I avoided emoji and Nerd Font icons. `icons: unicode` is the default. `icons: ascii` uses the ASCII column. `icons: nerd` is optional (Omarchy has JetBrainsMono Nerd Font, but macOS and Ubuntu do not by default).
 
@@ -124,7 +125,7 @@ The symbol in a task row is the live session's state. With no live session it is
 | Allowed tools | Check boxes with the tool names: `Read` `Grep` `Glob` `Edit` `Write` `Bash(git *)` `WebFetch`, and a "More tools" line for any other name | Tools that run without asking. These are the names for `--allowedTools`. |
 | Git worktree | Yes / No | Yes: a separate copy of the project on its own branch. You review and merge it. No: Claude works in the project folder. |
 
-**Task status words:** To do, In progress, In review, Done.
+**Task status words:** To do, Working, Review, Done. These are the board columns. To do, Review and Done come from `status:` in the task file; Working comes from the live sessions.
 
 **Layout details.** Labels are padded to the longest label in their group. Numbers are right-aligned. Lists never wrap. Long text ends with `…`. The detail pane wraps text. Indent by 2 columns per level.
 
@@ -144,6 +145,12 @@ The symbol in a task row is the live session's state. With no live session it is
 
 Designed for 80×24. Comfortable at 100×30 and above.
 
+**Spacing.** The screen should feel calm, not packed. On a window 102 columns wide or more, the body has a one-cell margin at the left and right. On a window 36 rows tall or more, a blank line sits under the header (below that, the task page needs every line). Two panels side by side have a one-cell gap. A named section in a form starts after a blank line. The board has a 3-cell gap between columns and a blank line between cards. Home has no strip of count tiles: the header already shows what needs you and what runs. Footer keys are small chips (the key on the `selection` background), the same in every footer.
+
+**Color marks state only.** A state symbol, a state word, a context percent or a warning gets a color. Settings values (project, model, effort, permission), triggers and model names are plain text. Then the colored parts are the ones that need a look. The idea comes from Banai's TUI notes (`docs/tui.md` in SmilingBytes/task-management-system).
+
+**Footer total.** The right end of the footer shows the tokens of the sessions that started today (`today · 6.5M tokens`), before `ctrl+p commands`, when the window has room. A continued run shares its session file with a later run, so it is counted once. No cost is shown: prices change, and a wrong estimate is worse than none.
+
 Stable layout rules: the footer is pinned and never pushed off the screen. A fixed-width symbol column means a spinner never shifts text. Panels are never rearranged without your action. A modal never changes the size of the panels under it.
 
 ## 6. Keyboard
@@ -155,17 +162,22 @@ One table of key bindings (`key.Binding` from Bubbles) drives all four: the key 
 | Layer | Keys | Shown |
 |---|---|---|
 | Always | `↑ ↓`, `enter`, `esc`, `q` | Footer |
-| Common | `j k`, `g G`, `/` filter, `?` help, `ctrl+p` palette, `1`–`4` tabs, `[` `]` previous or next tab | Footer, then `?` |
+| Common | `j k`, `g G`, `/` filter, `?` help, `ctrl+p` palette, `1`–`5` tabs, `[` `]` previous or next tab | Footer, then `?` |
 | Actions | `n e r f x d w` (see `04-implementation-plan.md`, section 8) | Footer for the focused pane, all in `?` |
 
 **Rules.**
 
 - `esc` always goes back one level: close the overlay, leave the filter, leave the form.
 - `ctrl+c` is never remapped. It cancels the current operation first, then quits.
-- Both arrows and `j k` work. `enter` opens the chat. `→` or `l` moves into the detail pane (in the one-pane layout it opens the detail page).
+- Both arrows and `j k` work. `enter` opens and never attaches: on Home it opens the task page of the row (with its session selected), on the Tasks list it opens the task page (the detail as a full page, `mDetail`). `a` attaches to the selected session, `x` stops it and `esc` goes back.
+- **Detach.** `claude attach` takes the whole terminal, and Claude's own `ctrl+z` suspends it, which would leave `orch` waiting on a stopped program. So `orch` runs attach in a pseudo-terminal it owns (`attachCmd` in `internal/tui/attach.go`, `github.com/creack/pty`) and copies keys and screen through. `ctrl+]` and `ctrl+z` (as plain bytes, and in the kitty and xterm key formats) are not passed on: they send SIGHUP to the attach program, as a closed terminal would, and `orch` comes back. A background session keeps running, because only the attach program ends. After a detach, `orch` turns off terminal modes the attach program may have left on (keyboard protocol, mouse, bracketed paste, hidden cursor, alternate screen). Without a terminal (tests, pipes) the program runs plainly. `→` or `l` moves into the detail pane (in the one-pane layout it opens the detail page).
+- The task page and the detail pane show usage read from Claude's session files (`internal/transcript`): models, replies, tool calls, time, tokens and context fill, added up for the task and per session, with the last reply of the selected session. One reply can span several lines of a file, so replies are counted once by message id. Files are read in the background for the task on screen only, and kept until they change. When the window is short, the parts give way in this order: the big prompt box, the full usage block (it becomes one line), then the prompt. The session table always stays.
 - Only letters, arrows, `enter`, `esc`, `tab` and `ctrl+letter`. No Alt or Option combos (macOS Terminal sends special characters for them). No `shift+enter` or `ctrl+enter` (they need the Kitty keyboard protocol). No `ctrl+arrows` (macOS Mission Control). No `ctrl+b` (tmux). No `ctrl+s`, `ctrl+q` (flow control). No `ctrl+space` (input methods). No function keys.
 - When a text field has focus, only the field's own keys work, plus `esc`, `tab`, `ctrl+e` (open editor) and `ctrl+o` (optimize prompt). The palette and the single-letter actions are off.
-- Mouse is on by default: click to select, wheel to scroll. Nothing needs the mouse. Hold Shift to select text in most terminals. `mouse: false` turns it off.
+- The mouse is not captured, so your terminal selects and copies text as usual. Click and wheel are not built yet; capturing the mouse without them only took text selection away.
+- Selections and open pages (watch, tweak, prompts) are kept by task id and session id, not by position: every reload can move positions, because a new run goes first in its list and a removed task shifts the rest. A page whose task is gone closes with a message. A confirmation popup keeps the session or task it was opened for.
+- A key acts only on what is on screen. When a filter or a scope leaves the list empty, the task keys do nothing.
+- The palette runs an action by sending its key. A key with two meanings (`f`, `t`) does what it means on the current screen.
 
 ## 7. Feedback
 
@@ -180,7 +192,7 @@ One table of key bindings (`key.Binding` from Bubbles) drives all four: the key 
 |---|---|
 | Mark done, change a setting | None. It can be undone. |
 | Stop a live session | A popup. Default is No. It says: "Its chat stays in Claude, and you can open it again later." |
-| Delete a task | A popup. Default is No. It says: "Deletes the task file. The chat stays in Claude." |
+| Delete a task (`D`) | A popup. Default is No. It says: "The task file is deleted. Its chats stay in Claude." The runs file stays, so the id is never used again. |
 | A task with `bypassPermissions` | A popup that names the risk. |
 
 A destructive popup is never confirmed by `enter` alone on the dangerous choice.
@@ -212,16 +224,75 @@ A destructive popup is never confirmed by `enter` alone on the dangerous choice.
 
 - Two views, switched with `v`: Month and List. The selected day is kept when you switch.
 - **Month.** A grid of day tiles, Monday first. The tile background is a heat color: 1, 2, 3 or 4+ items give four steps from faint to strong. The steps are the theme background mixed with the accent, and each step keeps the text readable (checked for all 24 themes). Without a known background (terminal colors) the tiles have no heat color and the counts carry the meaning.
-- Each tile shows the day number and counts with symbols, so color is never the only signal: `◆` planned runs, `○` vault tasks, `✓` runs that finished, `✗` runs that failed. Overdue vault tasks are red. On a tall window a tile also lists its first items. Today has a `●` after the number. The selected day has a frame.
+- Each tile shows the day number and counts with symbols, so color is never the only signal: `◆` planned runs, `○` vault tasks, `✓` runs that finished, `✗` runs that failed. Overdue vault tasks are red. On a tall window a tile also lists its first items. Today has a solid badge (reverse video) behind the number. The selected day has a frame.
 - The wide layout has the grid on the left and a Day panel on the right. The narrow layout has the day list under the grid.
 - **List.** Days in order, each with a heat tile, the date, "today", "in 3 days" and a summary line. Items show the time, a symbol, the title and how long until the run or how it ended. Days with nothing are skipped.
 - Past days show what really ran (from the sessions). Planned runs from cron lines are only shown from now on.
 
+## 9c. The Projects tab
+
+Tab 2, after Home. It reads and writes the `projects:` part of `config.yaml`.
+
+Two levels, like k9s: `enter` goes one level deeper and `esc` goes back. This also matches project tools such as Workfront, where the list view shows name, dates and progress and the details live on the project page.
+
+- **List.** A table with a few columns only: Project, Repos, Tasks, Now, Last activity, Last finished, Next run. Columns that do not fit are dropped, least important first. Next run is blue, a run that needs you is yellow with `▲`. Nothing about tasks or repos is shown here.
+- **Project page.** A summary panel on top (counts, dates, defaults, repos) and the project's tasks below. The task part is the Tasks tab with a project filter (`a.projOpen`), so list, detail, sessions and all keys are the same code. `n` starts a task with the project filled in. `p` edits the project.
+
+Folder checks (git layout, missing folder) run once per repo and are kept until a project changes, because a layout check starts `git`.
+
+Editing uses a form, like the task form (`projectform` in `internal/tui/projects.go`, logic in `internal/form/project.go`). Rows: Name; the defaults for new tasks (model, version, effort, permission, the same pick-lists as the task form); then one block per repo, with `+ Add repo` and `Remove this repo` buttons. A repo block has: Repo name, Source (Local folder or Remote URL), Git URL (remote only), Folder (or "Clone into" for a remote), Worktrunk (a Yes or No question that every repo answers: Yes = `bare` layout, No = `clone` layout; a new repo starts at No, and a repo with no `layout:` in `config.yaml` is detected once when the form opens) and Prefix. The Folder row shows what the disk has (found, missing, will be cloned). A project with one repo and no repo name uses the name `main`. On a window 120 columns wide or more, a Summary panel shows the project in plain words and the first problem.
+
+Save is the Save button; `esc` with changes asks to press `esc` again, like the task form. Save checks the values (the first problem moves the cursor to its row). Then each repo that needs it is set up, one at a time, in your own terminal (`tea.ExecProcess` with `runner.SetupCommand`), so git, wt and claude can show their output and ask questions; a failed step waits for enter so you can read the error. The steps of one repo: (1) clone, when it has a remote and its folder is missing or empty (`Bare` is cloned as the worktrunk docs show: `git clone --bare <url> <folder>/.git`, the fetch rule, `git remote set-head origin --auto`); (2) only when Worktrunk is Yes and the repo is new in the project or was just cloned: `wt switch <default branch> --no-cd` makes the worktree of the default branch, with no agent run; (3) the same case: `wt switch <branch> --no-cd -x claude` starts `claude` inside that worktree, so claude asks its first questions there (trust this folder). `--yes` is not used, so wt asks before it runs hooks that came with a new clone. For a bare repo in a folder called `.git`, orch sets `WORKTRUNK_WORKTREE_PATH={{ repo_path }}/../{{ branch | sanitize }}` for its wt calls, so worktrees are `<folder>/<branch>`; wt's own default is the hidden `<folder>/.git.<branch>`. Your wt config is not changed. Only after all steps is the `projects:` node of `config.yaml` written, so other settings and comments stay (comments inside the edited project are not kept). The demo shows the screens but never writes a file or runs a command.
+
 ## 10. Screens
 
-Widths are real. These are drawings, not the final look. In the real UI, `[Home ▲1]` is a pill with a `borderFocus` background, and `▌` is colored. The text in the live preview is only an example. The real text comes from `claude logs`.
+Widths are real. These are drawings, not the final look. In the real UI, the current tab is bold and underlined in `borderFocus` (the drawings show it as `[Home ▲1]`), and `▌` is colored. The board drawing below is the current look. The text in the live preview is only an example. The real text comes from `claude logs`.
 
-**Home, 96 columns.** The screen you see first.
+**Home board, 140 columns.** The screen you see first. One card per task that does not repeat. A card has three lines: the title (bold; grey in Done), the id, project and run count (grey), and the state (in its color). The model and effort are on the task page, not the card. The selected card has a `▶` and a `borderFocus` border. A column header is the state symbol, the name and a grey count; the selected column's name is underlined. `v` switches to the Activity list below. Under 100 columns the board shows one column at a time, with the four column names and counts on top.
+
+```
+  ○ To do  2                        ● Working  3  ▲ 1                  ◎ Review  3                        ✓ Done  1
+
+  ╭──────────────────────────────╮   ╭──────────────────────────────╮   ╭──────────────────────────────╮   ╭──────────────────────────────╮
+  │ ▶ Write release notes        │   │ Fix flaky test               │   │ Update README                │   │ Rename config keys           │
+  │ T23 · previa-api             │   │ T12 · previa-api · 3 runs    │   │ T24 · previa-api · 1 run     │   │ T09 · infra · 2 runs         │
+  │ ◆ Thu 10:49 · in 2d 1h       │   │ ▲ needs you · 12m            │   │ ✓ finished · 2h ago          │   │ ✓ done · last run 1h ago     │
+  ╰──────────────────────────────╯   ╰──────────────────────────────╯   ╰──────────────────────────────╯   ╰──────────────────────────────╯
+
+  ╭──────────────────────────────╮   ╭──────────────────────────────╮   ╭──────────────────────────────╮
+  │ Bump dependencies            │   │ Weekly digest                │   │ Lint sweep                   │
+  │ T25 · previa-api · 1 run     │   │ T21 · vault · 1 run          │   │ T18 · previa-api · 1 run     │
+  │ ↺ ran 1× · sent back         │   │ ●∙∙ working · 1m             │   │ ✗ failed · 3h ago            │
+  ╰──────────────────────────────╯   ╰──────────────────────────────╯   ╰──────────────────────────────╯
+  enter  open    c  tweak    t  to do    d  done    v  list                                                                 ctrl+p commands
+```
+
+The column of a card: a live session puts it in Working (`▲` cards first). Else `status: done` is Done, `status: review` is Review, and anything else is To do. To do lists planned tasks (`at:` in the future) first, soonest first; the other columns list the newest run first. Other tools for agent work use the same flow (Kagan: backlog, in progress, review, done; Vibe Kanban: "In Review" when the agent ends).
+
+**Tweak box.** `c` on a card or a run opens it. It works like the task form: `tab` moves the focus, and Send and Cancel are buttons (no `ctrl+s`, see section 6). It has three parts:
+
+```
+Sessions ──────────────────────────────────────────────
+ be       r1  ✓ Ready      ctx 62%   ● Continue  ○ New  ○ Skip  ← prompt
+▌fe       r1  ✓ Ready      ctx 12%   ○ Continue  ● New  ○ Skip
+  A fresh session with an empty context in the same folder. It is told the task and that earlier work is in the folder.
+
+Prompt to  ● be  ○ fe
+  be (continue) gets the prompt; fe (new) waits for its message. They talk to each other by session name.
+
+New prompt · v2 ───────────────────────────────────────
+╭──────────────────────────────╮
+│                              │
+╰──────────────────────────────╯
+
+[ Send ]  [ Cancel ]
+```
+
+One row per repo session (the newest session of each repo the task uses), with its context use in the same colors as the `CTX` column, so you can choose between going on (Continue) and an empty context (New). "Prompt to" shows only with two rows or more; the line under it says in words what Send will do. Under about 17 lines plus the rows, the help lines go away so the buttons stay on screen. The plain line under the rows explains the way under the cursor. The earlier prompt versions are listed below the buttons. `esc` with text in the box asks first.
+
+**Prompts page.** `P` shows every prompt version of a task in full: v1 is the task prompt, then one per tweak with its run, the way (continue or new) and the time.
+
+**Home list, 96 columns.** `v` on the board.
 
 ```
  orch   [Home ▲1]  Tasks  Calendar  Learn                    1 needs you · 2 running · daemon ●
@@ -296,22 +367,25 @@ Widths are real. These are drawings, not the final look. In the real UI, `[Home 
 
 **Tasks, 96 columns.** One task with three sessions. All are listed, and each can be attached, watched or forked.
 
+Each part of the task page (Settings, Usage, Prompt, Sessions, Run N, Last reply) starts with a heading: the name in title case, then a grey rule to the end of the line. Where the inner width is 84 columns or more (`wideAt` in `internal/tui/usage.go`), Settings is one column of 6 lines beside Usage, and the numbers of the selected run sit beside its last reply. This uses the width of a wide window and saves lines. Below that, the parts stack and Settings is two short columns.
+
 ```
  orch   Home  [Tasks]  Calendar  Learn                                     2 running · daemon ●
 ╭─ Tasks · 5 ────────────────────╮╭─ T12 · Fix flaky test ─────────────────────────────────────╮
 │ ▌▲ T12 Fix flaky test       ×3 ││ ▲ Needs you · permission prompt · 12m                      │
 │  ● T14 Add retry to client  ×1 ││                                                            │
-│  ✓ T09 Rename config keys   ×2 ││ PROJECT   previa-api          MODEL    claude-sonnet-5-5   │
-│  ◆ T20 Morning brief        ×9 ││ PERMISSION acceptEdits        EFFORT   high                │
-│  ◆ T22 Backup check         ×4 ││ SCHEDULE  none                NEXT RUN —                   │
+│  ✓ T09 Rename config keys   ×2 ││ Settings ───────────────────────────────────────────────── │
+│  ◆ T20 Morning brief        ×9 ││ Project     previa-api       Model       Sonnet 5.5        │
+│  ◆ T22 Backup check         ×4 ││ Permission  acceptEdits      Effort      high              │
+│                                ││ Schedule    none             Next run    —                 │
 │                                ││                                                            │
-│                                ││ PROMPT                                                     │
+│                                ││ Prompt ─────────────────────────────────────────────────── │
 │                                ││ ╭────────────────────────────────────────────────────────╮ │
 │                                ││ │ The test `test_retry_backoff` fails about one run in   │ │
 │                                ││ │ ten. Find the cause. Fix it. Run the test 20 times…    │ │
 │                                ││ ╰────────────────────────────────────────────────────────╯ │
 │                                ││                                                            │
-│                                ││ SESSIONS · 3                   ⏎ attach · w watch · f fork │
+│                                ││ Sessions · 3 ───────────────── ⏎ attach · w watch · f fork │
 │                                ││ ▌▲ r3  Today 14:32      manual     Needs you   3b1c…       │
 │ All · Scheduled · Done  5 tasks││  ✓ r2  Yesterday 07:30  manual     Ready       60ed…       │
 │                                ││  ✗ r1  Dec 11 07:30     manual     Failed      9a77…       │
