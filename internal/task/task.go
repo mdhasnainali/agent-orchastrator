@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +21,10 @@ type Task struct {
 	Title        string   `yaml:"title"`
 	Kind         string   `yaml:"kind,omitempty"`
 	Status       string   `yaml:"status,omitempty"`
-	Project      string   `yaml:"project,omitempty"`
+	Project      string   `yaml:"project,omitempty"` // empty: no project; the task then needs Dir
+	Repos        []string `yaml:"repos,omitempty"`   // repos of the project; one session each
+	Lead         string   `yaml:"lead,omitempty"`    // the repo whose session gets the prompt; the others wait for it. Empty: the first repo
+	Dir          string   `yaml:"dir,omitempty"`     // working folder of a task with no project
 	Model        string   `yaml:"model,omitempty"`
 	Effort       string   `yaml:"effort,omitempty"`
 	Permission   string   `yaml:"permission,omitempty"`
@@ -84,6 +88,15 @@ func (t Task) Marshal() ([]byte, error) {
 		return nil, err
 	}
 	return []byte("---\n" + string(front) + "---\n" + t.Prompt + "\n"), nil
+}
+
+// RepoOrder is the task's repos with the lead first: its session gets the prompt.
+func (t Task) RepoOrder() []string {
+	out := slices.Clone(t.Repos)
+	if i := slices.Index(out, t.Lead); i > 0 {
+		out = append(append([]string{t.Lead}, out[:i]...), out[i+1:]...)
+	}
+	return out
 }
 
 // FileName is <id>-<slug>.md.
@@ -197,6 +210,9 @@ func (s Store) Save(t *Task) error {
 	t.Path = path
 	return nil
 }
+
+// Delete removes the task file. The runs file stays, so the id is never used again.
+func (s Store) Delete(t Task) error { return os.Remove(t.Path) }
 
 // RunsPath is the runs file of a task: T12.runs.jsonl.
 func (s Store) RunsPath(id string) string {

@@ -7,14 +7,18 @@ import (
 	"time"
 )
 
-// Run is one line of the runs file. It holds ids only, never chat text.
+// Run is one line of the runs file. It holds ids, never chat text; a tweak run also keeps the prompt you typed.
 type Run struct {
 	At        string `json:"at"`
 	Run       int    `json:"run,omitempty"`
 	Trigger   string `json:"trigger"`
 	SessionID string `json:"session_id,omitempty"`
 	ShortID   string `json:"short_id,omitempty"`
+	Repo      string `json:"repo,omitempty"` // repo name; empty for a task with no project
+	Name      string `json:"name,omitempty"` // session name, also the branch name
+	Dir       string `json:"dir,omitempty"`  // folder the session runs in (a worktree for project tasks)
 	Skipped   string `json:"skipped,omitempty"`
+	Prompt    string `json:"prompt,omitempty"` // tweak runs only: the new prompt; other runs got the task prompt
 }
 
 // ReadRuns returns all lines of the runs file. A missing file gives none.
