@@ -3,6 +3,7 @@ package runner
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"orch/internal/claudecli"
@@ -18,7 +19,8 @@ case "$1" in
     if [ -f "$state" ]; then
       echo '[{"id":"abc12345","cwd":"'"$FAKE_CWD"'","kind":"background","startedAt":9999999999999,"sessionId":"abc12345-full","name":"T1-hello-r1","state":"working"}]'
     else echo '[]'; fi ;;
-  --bg) touch "$state"; echo started ;;
+  --bg) touch "$state"; echo "$*" >> "$FAKE_DIR/args"; echo started ;;
+  --resume) echo "$*" >> "$FAKE_DIR/args"; echo started ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `
@@ -51,9 +53,166 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// Tweak checks: a busy session cannot continue, fork is not a way, and an empty prompt or a strange session fails.
+func TestTweakRefuses(t *testing.T) {
+	dir, folder := t.TempDir(), t.TempDir()
+	fake := filepath.Join(dir, "claude")
+	os.WriteFile(fake, []byte(fakeClaude), 0o755)
+	t.Setenv("FAKE_DIR", dir)
+	t.Setenv("FAKE_CWD", folder)
+	cfg := config.Config{TasksDir: filepath.Join(dir, "tasks"), MaxLiveSessions: 3}
+	r := Runner{Cfg: cfg, Store: task.Store{Dir: cfg.TasksDir}, Claude: claudecli.Client{Path: fake}}
+	tk := task.Task{Title: "Hello", Dir: folder, Prompt: "hi", Enabled: true}
+	r.Store.Save(&tk)
+	first, err := r.Run(tk, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		picks  []Pick
+		prompt string
+		want   string
+	}{
+		{[]Pick{{first.SessionID, "continue"}}, "more", "still working"},
+		{[]Pick{{first.SessionID, "fork"}}, "more", "unknown way"},
+		{[]Pick{{"nope", "new"}}, "more", "not a session of T1"},
+		{[]Pick{{first.SessionID, "new"}}, "  ", "prompt is empty"},
+		{nil, "more", "no session picked"},
+	} {
+		if _, err := r.Tweak(tk, c.picks, c.prompt); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%+v: err = %v, want %q", c.picks, err, c.want)
+		}
+	}
+}
+
+// fake claude for two repos: every --bg session is kept in a file with its name and folder, and agents lists them as done.
+const fakeRepos = `#!/bin/sh
+log="$FAKE_DIR/sessions"
+case "$1" in
+  agents)
+    printf '['; sep=''
+    if [ -f "$log" ]; then
+      while IFS='|' read -r id name cwd; do
+        printf '%s{"id":"%s","cwd":"%s","kind":"background","startedAt":9999999999999,"sessionId":"%s-full","name":"%s","state":"done"}' "$sep" "$id" "$cwd" "$id" "$name"
+        sep=','
+      done < "$log"
+    fi
+    echo ']' ;;
+  --bg) n=0; [ -f "$log" ] && n=$(($(wc -l < "$log"))); echo "s$n|$3|$(pwd)" >> "$log"; printf '%s\n' "$*" > "$FAKE_DIR/args-$3"; echo started ;;
+  --resume) printf '%s\n' "$*" > "$FAKE_DIR/args-resume-$2"; echo started ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+`
+
+// The whole flow of a task with two repos, see docs/07-user-manual.md, "Review, then done":
+// the first run sends the prompt to the lead repo and tells the other to wait; a tweak picks a way per session,
+// sends the prompt to the first pick, and tells the other picked session to wait for it; a skipped session gets nothing.
+func TestTwoRepoRunAndTweak(t *testing.T) {
+	dir, be, fe := t.TempDir(), t.TempDir(), t.TempDir()
+	fake := filepath.Join(dir, "claude")
+	os.WriteFile(fake, []byte(fakeRepos), 0o755)
+	t.Setenv("FAKE_DIR", dir)
+	cfg := config.Config{TasksDir: filepath.Join(dir, "tasks"), MaxLiveSessions: 6,
+		Projects: map[string]config.Project{"p": {Repos: map[string]config.Repo{"be": {Path: be}, "fe": {Path: fe}}}}}
+	r := Runner{Cfg: cfg, Store: task.Store{Dir: cfg.TasksDir}, Claude: claudecli.Client{Path: fake}}
+	tk := task.Task{Title: "Login", Project: "p", Repos: []string{"be", "fe"}, Lead: "fe", Prompt: "build the login page", Enabled: true}
+	r.Store.Save(&tk)
+	args := func(name string) string { b, _ := os.ReadFile(filepath.Join(dir, "args-"+name)); return string(b) }
+
+	lead, err := r.Run(tk, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := r.Store.ReadRuns("T1")
+	if len(runs) != 2 || lead.Repo != "fe" || runs[0].Repo != "be" || runs[0].SessionID == lead.SessionID {
+		t.Fatalf("first run: lead %+v, runs %+v", lead, runs)
+	}
+	beRun, feRun := runs[0], runs[1]
+	if beRun.Name != "be-"+feRun.Name {
+		t.Errorf("names must differ: be %q, fe %q", beRun.Name, feRun.Name)
+	}
+	if a := args(feRun.Name); !strings.Contains(a, "build the login page") || !strings.Contains(a, beRun.Name) {
+		t.Errorf("the lead (fe) gets the prompt and the be session's name:\n%s", a)
+	}
+	if a := args(beRun.Name); strings.Contains(a, "build the login page") || !strings.Contains(a, "The lead session is "+feRun.Name+". Do nothing until it sends you a message") {
+		t.Errorf("be must wait for fe:\n%s", a)
+	}
+
+	// Tweak: be continues and gets the prompt; fe starts again as a new session that waits for be.
+	line, err := r.Tweak(tk, []Pick{{beRun.SessionID, "continue"}, {feRun.SessionID, "new"}}, "show errors under the field")
+	if err != nil {
+		t.Fatal(err)
+	}
+	feNew := feRun.Name + "-r2"
+	if line.Run != 2 || line.Repo != "be" || line.SessionID != beRun.SessionID || line.Trigger != "continue" || line.Prompt != "show errors under the field" {
+		t.Errorf("the lead line: %+v", line)
+	}
+	if a := args("resume-" + beRun.SessionID); !strings.Contains(a, "--resume "+beRun.SessionID+" --bg") || !strings.Contains(a, "show errors under the field") || !strings.Contains(a, feNew) {
+		t.Errorf("be continues with the prompt and fe's new name:\n%s", a)
+	}
+	if a := args(feNew); !strings.Contains(a, "You take over task T1 (Login)") || !strings.Contains(a, "The lead session is "+beRun.Name) || strings.Contains(a, "show errors") {
+		t.Errorf("the new fe session knows the task and waits for be:\n%s", a)
+	}
+	if runs, _ = r.Store.ReadRuns("T1"); len(runs) != 4 || runs[2].Repo != "fe" || runs[2].Trigger != "new" || runs[2].Dir != fe || runs[2].Prompt == "" {
+		t.Errorf("run 2 has a line per session, each in its own folder, with the prompt: %+v", runs[2:])
+	}
+
+	// Tweak with be skipped: only fe runs, it gets the prompt, and it is not told to wait for anyone.
+	if _, err := r.Tweak(tk, []Pick{{runs[2].SessionID, "continue"}}, "smaller font"); err != nil {
+		t.Fatal(err)
+	}
+	if a := args("resume-" + runs[2].SessionID); !strings.Contains(a, "smaller font") || strings.Contains(a, "more sessions") {
+		t.Errorf("a single pick gets only the prompt:\n%s", a)
+	}
+	if runs, _ = r.Store.ReadRuns("T1"); len(runs) != 5 || runs[4].Run != 3 || runs[4].Repo != "fe" {
+		t.Errorf("run 3 has one line, for fe: %+v", runs[4:])
+	}
+	if got, _ := r.Store.Get("T1"); got.Status != "review" {
+		t.Errorf("status = %q, want review", got.Status)
+	}
+}
+
 func TestRunRefusesUnknownProject(t *testing.T) {
 	r := Runner{Cfg: config.Config{}}
 	if _, err := r.Run(task.Task{ID: "T1", Project: "nope"}, "manual"); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestRunWithoutProjectUsesTaskDir(t *testing.T) {
+	dir, folder := t.TempDir(), t.TempDir()
+	fake := filepath.Join(dir, "claude")
+	os.WriteFile(fake, []byte(fakeClaude), 0o755)
+	t.Setenv("FAKE_DIR", dir)
+	t.Setenv("FAKE_CWD", folder)
+	cfg := config.Config{TasksDir: filepath.Join(dir, "tasks"), MaxLiveSessions: 3}
+	r := Runner{Cfg: cfg, Store: task.Store{Dir: cfg.TasksDir}, Claude: claudecli.Client{Path: fake}}
+	tk := task.Task{Title: "Hello", Dir: folder, Prompt: "hi", Enabled: true}
+	r.Store.Save(&tk)
+	run, err := r.Run(tk, "manual")
+	if err != nil || run.Dir != folder || run.Repo != "" || run.Name != "T1-hello-r1" {
+		t.Fatalf("run = %+v, err = %v", run, err)
+	}
+	if _, err := r.Run(task.Task{ID: "T2", Prompt: "x"}, "manual"); err == nil {
+		t.Error("a task with no project and no dir must fail")
+	}
+}
+
+// Layout clone on a folder that is not a git repo runs in place: no worktree, no error.
+func TestRunCloneLayoutOnPlainFolder(t *testing.T) {
+	dir, proj := t.TempDir(), t.TempDir()
+	fake := filepath.Join(dir, "claude")
+	os.WriteFile(fake, []byte(fakeClaude), 0o755)
+	t.Setenv("FAKE_DIR", dir)
+	t.Setenv("FAKE_CWD", proj)
+	cfg := config.Config{TasksDir: filepath.Join(dir, "tasks"), MaxLiveSessions: 3,
+		Projects: map[string]config.Project{"p": {Repos: map[string]config.Repo{"notes": {Path: proj, Layout: LayoutClone}}}}}
+	r := Runner{Cfg: cfg, Store: task.Store{Dir: cfg.TasksDir}, Claude: claudecli.Client{Path: fake}}
+	tk := task.Task{Title: "Hello", Project: "p", Prompt: "hi", Isolate: true, Enabled: true}
+	if err := r.Store.Save(&tk); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Run(tk, "manual"); err != nil {
+		t.Fatalf("a plain folder with layout clone must run in place: %v", err)
 	}
 }
