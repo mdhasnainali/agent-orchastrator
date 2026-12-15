@@ -2,7 +2,7 @@
 id: T1
 title: Say hello
 kind: code
-status: todo
+status: review
 project: demo
 model: haiku
 effort: low
@@ -12,6 +12,6 @@ allowed_tools:
 isolate: false
 start: new
 enabled: true
-created: 2026-12-14
+created: "2026-12-14"
 ---
 Read README.md and say hello in one short sentence. Then stop.
