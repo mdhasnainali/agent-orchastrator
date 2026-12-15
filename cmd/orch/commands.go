@@ -51,7 +51,7 @@ func sessions(r runner.Runner, t task.Task, _ []string) error {
 		return err
 	}
 	w := table()
-	fmt.Fprintln(w, "RUN\tSTATE\tSTARTED\tTRIGGER\tSESSION")
+	fmt.Fprintln(w, "RUN\tSTATE\tSTARTED\tTRIGGER\tSESSION\tNAME")
 	for _, x := range rows {
 		run := fmt.Sprint(x.Run.Run)
 		if x.Run.Run == 0 {
@@ -61,7 +61,7 @@ func sessions(r runner.Runner, t task.Task, _ []string) error {
 		if ts, err := time.Parse(time.RFC3339, x.At); err == nil {
 			at = ts.Format("2006-01-02 15:04")
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", run, x.State, at, x.Trigger, x.ShortID)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", run, x.State, at, x.Trigger, x.ShortID, x.Name)
 	}
 	return w.Flush()
 }
@@ -86,7 +86,9 @@ func open(r runner.Runner, t task.Task, args []string) error {
 		}
 	}
 	cmd := r.Claude.Interactive(cmdArgs...)
-	if dir, err := r.Dir(t); err == nil {
+	if run.Dir != "" {
+		cmd.Dir = run.Dir
+	} else if dir, err := r.Dir(t); err == nil {
 		cmd.Dir = dir
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -205,10 +207,22 @@ func doctor(*cobra.Command, []string) error {
 	}
 	good, msg := checkService()
 	check(good, msg, msg)
-	check(len(r.Cfg.Projects) > 0, fmt.Sprintf("%d project(s) in config", len(r.Cfg.Projects)), "no projects in config.yaml")
-	for name, p := range r.Cfg.Projects {
-		if st, err := os.Stat(p.Path); err != nil || !st.IsDir() {
-			check(false, "", fmt.Sprintf("project %s: path %s does not exist", name, p.Path))
+	if len(r.Cfg.Projects) == 0 {
+		warn("no projects in config.yaml. Every task will need its own folder.")
+	}
+	for _, name := range r.Cfg.ProjectNames() {
+		p, _ := r.Cfg.Project(name)
+		for _, repo := range p.RepoNames() {
+			x := p.Repos[repo]
+			if st, err := os.Stat(x.Path); err != nil || !st.IsDir() {
+				check(false, "", fmt.Sprintf("project %s, repo %s: path %s does not exist", name, repo, x.Path))
+				continue
+			}
+			layout := x.Layout
+			if layout == "" {
+				layout = runner.DetectLayout(x.Path)
+			}
+			fmt.Printf("info   project %s, repo %s: %s\n", name, repo, map[string]string{runner.LayoutBare: "bare repo (worktrees made with wt)", runner.LayoutClone: "normal clone", "": "not a git repo"}[layout])
 		}
 	}
 	_, bad, _ := r.Store.List()
