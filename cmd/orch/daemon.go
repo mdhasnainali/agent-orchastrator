@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"orch/internal/config"
 	"orch/internal/sched"
 )
 
@@ -39,7 +40,9 @@ func runDaemon(*cobra.Command, []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	fmt.Fprintln(os.Stderr, "orch daemon started. It checks every 30 seconds. Stop it with ctrl+c.")
-	sched.New(r).Loop(ctx)
+	d := sched.New(r)
+	d.Reload = config.Load
+	d.Loop(ctx)
 	return nil
 }
 

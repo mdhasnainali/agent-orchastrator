@@ -22,6 +22,7 @@ const (
 	failLimit    = 2
 	startFailed  = "start failed: "
 	busySkip     = "session busy"
+	noSlot       = "no free session (max_live_sessions)"
 )
 
 // LockPath is the file the daemon locks, so only one daemon runs.
@@ -58,14 +59,16 @@ type Daemon struct {
 	R       runner.Runner
 	Now     func() time.Time
 	Notify  func(title, body string)
-	prev    map[string]string // session id -> state, for notifications
+	Reload  func() (config.Config, error) // reads the config again on every tick; nil keeps R as it is
+	prev    map[string]string             // session id -> state, for notifications
+	waiting map[string]bool               // tasks that are due but wait for a free session
 	seen    bool
 	cleaned time.Time
 	Log     func(format string, args ...any)
 }
 
 func New(r runner.Runner) *Daemon {
-	return &Daemon{R: r, Now: time.Now, Notify: notify.Send, prev: map[string]string{},
+	return &Daemon{R: r, Now: time.Now, Notify: notify.Send, prev: map[string]string{}, waiting: map[string]bool{},
 		Log: func(f string, a ...any) { fmt.Fprintf(os.Stderr, time.Now().Format("15:04:05 ")+f+"\n", a...) }}
 }
 
@@ -89,6 +92,13 @@ func isLive(s claudecli.Session) bool { return s.State == "working" || s.State =
 // Tick does one wake-up.
 func (d *Daemon) Tick() {
 	now := d.Now()
+	if d.Reload != nil { // projects added while the daemon runs must be known here
+		if cfg, err := d.Reload(); err != nil {
+			d.Log("cannot read the config, using the old one: %v", err)
+		} else {
+			d.R = runner.New(cfg)
+		}
+	}
 	tasks, _, err := d.R.Store.List()
 	if err != nil {
 		d.Log("cannot read tasks: %v", err)
@@ -121,12 +131,21 @@ func (d *Daemon) Tick() {
 			continue
 		}
 		if !due {
+			if d.waiting[t.ID] { // its time passed while every session slot was taken
+				delete(d.waiting, t.ID)
+				d.skip(t, noSlot)
+			}
 			continue
 		}
 		if max := d.R.Cfg.MaxLiveSessions; max > 0 && live >= max {
 			d.Log("%s is due, waiting: %d live sessions", t.ID, live)
-			break
+			if !d.waiting[t.ID] {
+				d.waiting[t.ID] = true
+				d.Notify("orch · "+t.ID, fmt.Sprintf("%s waits: %d sessions are live (max_live_sessions)", t.Title, live))
+			}
+			continue
 		}
+		delete(d.waiting, t.ID)
 		if t.Start == "resume" && baseBusy(runs, state) {
 			d.skip(t, busySkip)
 			continue
@@ -158,6 +177,7 @@ func baseBusy(runs []task.Run, state map[string]string) bool {
 // skip writes a line so the daemon does not try this tick again.
 func (d *Daemon) skip(t task.Task, why string) {
 	d.Log("%s skipped: %s", t.ID, why)
+	d.Notify("orch · "+t.ID, t.Title+": scheduled run skipped: "+why)
 	d.R.Store.AppendRun(t.ID, task.Run{At: d.Now().Format(time.RFC3339), Trigger: "schedule", Skipped: why})
 }
 
@@ -190,14 +210,19 @@ func (d *Daemon) switchOffFailing(tasks []task.Task, state map[string]string) {
 			continue
 		}
 		runs, _ := d.R.Store.ReadRuns(t.ID)
+		var since time.Time // a save (turning the schedule on again) starts the count from zero
+		if st, err := os.Stat(t.Path); err == nil {
+			since = st.ModTime()
+		}
 		fails := 0
 		for i := len(runs) - 1; i >= 0 && fails < failLimit; i-- {
 			r := runs[i]
 			if r.Trigger != "schedule" {
 				continue
 			}
+			at, _ := time.Parse(time.RFC3339, r.At)
 			failed := state[r.SessionID] == "failed" || strings.HasPrefix(r.Skipped, startFailed)
-			if !failed {
+			if !failed || at.Before(since) {
 				break
 			}
 			fails++

@@ -91,12 +91,36 @@ func TestTwoFailuresTurnScheduleOff(t *testing.T) {
 	e := setup(t, `[{"id":"a","sessionId":"s1","state":"failed"},{"id":"b","sessionId":"s2","state":"failed"}]`, 5)
 	tk := e.add(t, task.Task{Title: "Breaks", Schedule: "0 0 1 1 *"})
 	for i, id := range []string{"s1", "s2"} {
-		e.d.R.Store.AppendRun(tk.ID, task.Run{At: time.Now().Add(-time.Hour).Format(time.RFC3339), Run: i + 1, Trigger: "schedule", SessionID: id, ShortID: id})
+		e.d.R.Store.AppendRun(tk.ID, task.Run{At: time.Now().Add(-30 * time.Minute).Format(time.RFC3339), Run: i + 1, Trigger: "schedule", SessionID: id, ShortID: id})
 	}
 	e.d.Tick()
 	got, _ := e.d.R.Store.Get(tk.ID)
 	if got.Enabled || len(e.notices) != 1 || !strings.Contains(e.notices[0], "turned off") {
 		t.Fatalf("enabled=%v notices=%v", got.Enabled, e.notices)
+	}
+	got.Enabled = true // you turn the schedule on again: the old failures no longer count
+	e.d.R.Store.Save(&got)
+	e.d.Tick()
+	if got, _ = e.d.R.Store.Get(tk.ID); !got.Enabled {
+		t.Fatal("a schedule that was turned on again must stay on")
+	}
+}
+
+// A due task that finds every slot taken tells you once, and leaves a skipped line when its time has passed.
+func TestLiveCapTellsAndSkips(t *testing.T) {
+	e := setup(t, `[{"id":"a","sessionId":"x","state":"blocked"}]`, 1)
+	tk := e.add(t, task.Task{Title: "Waits", Schedule: "* * * * *"})
+	e.d.Tick()
+	e.d.Tick()
+	if len(e.notices) != 1 || !strings.Contains(e.notices[0], "waits") {
+		t.Fatalf("notices = %v", e.notices)
+	}
+	e.d.Now = func() time.Time { return time.Now().Add(10 * time.Minute).Truncate(time.Minute).Add(150 * time.Second) }
+	tk.Schedule = "0 0 1 1 *" // not due any more
+	e.d.R.Store.Save(&tk)
+	e.d.Tick()
+	if runs, _ := e.d.R.Store.ReadRuns(tk.ID); len(runs) != 1 || runs[0].Skipped != noSlot {
+		t.Fatalf("runs = %+v", runs)
 	}
 }
 
