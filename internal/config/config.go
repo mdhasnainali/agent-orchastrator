@@ -10,11 +10,21 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Repo is one git repository of a project.
+type Repo struct {
+	Path   string `yaml:"path"`
+	Prefix string `yaml:"prefix,omitempty"` // branch and session names are [prefix-]<task>-<hash>
+	Layout string `yaml:"layout,omitempty"` // "bare" or "clone"; empty means detect
+	Remote string `yaml:"remote,omitempty"` // git URL; orch clones it into Path when the folder is missing or empty
+}
+
+// Project is a named group of repos. Path is a shorthand for one repo called "main".
 type Project struct {
-	Path       string `yaml:"path"`
-	Model      string `yaml:"model,omitempty"`
-	Effort     string `yaml:"effort,omitempty"`
-	Permission string `yaml:"permission,omitempty"`
+	Path       string          `yaml:"path,omitempty"`
+	Repos      map[string]Repo `yaml:"repos,omitempty"`
+	Model      string          `yaml:"model,omitempty"`
+	Effort     string          `yaml:"effort,omitempty"`
+	Permission string          `yaml:"permission,omitempty"`
 }
 
 type Vault struct {
@@ -31,6 +41,8 @@ type Config struct {
 	OptimizerModel            string             `yaml:"optimizer_model"`
 	ClaudePath                string             `yaml:"claude_path"`
 	Editor                    string             `yaml:"editor"`
+	Icons                     string             `yaml:"icons"`         // "ascii" draws the symbols with plain characters
+	ReduceMotion              bool               `yaml:"reduce_motion"` // a still spinner
 	Models                    []string           `yaml:"models"`
 	Projects                  map[string]Project `yaml:"projects"`
 }
@@ -83,19 +95,62 @@ func Load() (Config, error) {
 	cfg.TasksDir = ExpandHome(cfg.TasksDir)
 	cfg.Vault.Path = ExpandHome(cfg.Vault.Path)
 	for k, p := range cfg.Projects {
-		p.Path = ExpandHome(p.Path)
-		cfg.Projects[k] = p
+		cfg.Projects[k] = p.normalized(ExpandHome)
 	}
 	return cfg, nil
+}
+
+// Tilde is the reverse of ExpandHome: the home folder at the start of p becomes ~.
+func Tilde(p string) string {
+	if h := home(); h != "" && strings.HasPrefix(p, h+"/") {
+		return "~" + strings.TrimPrefix(p, h)
+	}
+	return p
+}
+
+// NeedsClone is true when the repo has a remote and its folder is missing or empty.
+func (r Repo) NeedsClone() bool {
+	if r.Remote == "" {
+		return false
+	}
+	entries, err := os.ReadDir(ExpandHome(r.Path))
+	return err != nil && os.IsNotExist(err) || err == nil && len(entries) == 0
+}
+
+// MainRepo is the repo name that Path stands for.
+const MainRepo = "main"
+
+// normalized expands ~ and turns Path into the repo "main".
+func (p Project) normalized(expand func(string) string) Project {
+	repos := map[string]Repo{}
+	for k, r := range p.Repos {
+		r.Path = expand(r.Path)
+		repos[k] = r
+	}
+	if p.Path != "" && len(repos) == 0 {
+		repos[MainRepo] = Repo{Path: expand(p.Path)}
+	}
+	p.Path, p.Repos = expand(p.Path), repos
+	return p
+}
+
+// RepoNames lists the repo names of a project, sorted.
+func (p Project) RepoNames() []string {
+	var names []string
+	for k := range p.Repos {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // Project finds a project by name. "vault" is built in when vault.path is set.
 func (c Config) Project(name string) (Project, bool) {
 	if p, ok := c.Projects[name]; ok {
-		return p, true
+		return p.normalized(func(s string) string { return s }), true
 	}
 	if name == "vault" && c.Vault.Path != "" {
-		return Project{Path: c.Vault.Path}, true
+		return Project{Path: c.Vault.Path}.normalized(func(s string) string { return s }), true
 	}
 	return Project{}, false
 }
