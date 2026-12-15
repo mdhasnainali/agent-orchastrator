@@ -1,6 +1,7 @@
 package form
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -296,5 +297,80 @@ func TestDefaultPermissionHidesAndDropsTools(t *testing.T) {
 	}
 	if sum := strings.Join(f.Summary(time.Now()), "\n"); !strings.Contains(sum, "Claude Code's own settings") {
 		t.Errorf("summary: %s", sum)
+	}
+}
+
+func TestProjectOptionalAndRepos(t *testing.T) {
+	cfg := config.Config{Projects: map[string]config.Project{
+		"abc": {Repos: map[string]config.Repo{"be": {Path: "/x/be"}, "fe": {Path: "/x/fe", Prefix: "fe"}}},
+		"one": {Path: "/x/one"},
+	}}
+	base := task.Task{Title: "t", Prompt: "p"}
+	cases := map[string]struct {
+		mod   func(*task.Task)
+		field string // "" means valid
+	}{
+		"no project needs a folder":   {func(t *task.Task) {}, "dir"},
+		"no project with a folder":    {func(t *task.Task) { t.Dir = "/tmp" }, ""},
+		"two repos need a pick":       {func(t *task.Task) { t.Project = "abc" }, "repos"},
+		"unknown repo":                {func(t *task.Task) { t.Project, t.Repos = "abc", []string{"zz"} }, "repos"},
+		"two repos picked":            {func(t *task.Task) { t.Project, t.Repos = "abc", []string{"be", "fe"} }, ""},
+		"one repo project needs none": {func(t *task.Task) { t.Project = "one" }, ""},
+	}
+	for name, c := range cases {
+		tk := base
+		c.mod(&tk)
+		_, err := Validate(cfg, tk)
+		var p *Problem
+		switch {
+		case c.field == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", name, err)
+		case c.field != "" && (!errors.As(err, &p) || p.Field != c.field):
+			t.Errorf("%s: error = %v, want a problem on %q", name, err, c.field)
+		}
+	}
+}
+
+func TestFormShowsReposAndFolder(t *testing.T) {
+	cfg := config.Config{Projects: map[string]config.Project{
+		"abc": {Repos: map[string]config.Repo{"be": {Path: "/x/be"}, "fe": {Path: "/x/fe"}}},
+	}}
+	f := New(cfg, task.Task{}, nil)
+	has := func(id string) bool {
+		for _, fl := range f.Fields() {
+			if fl.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("repos") || has("dir") {
+		t.Fatal("project abc: want the repos field and no folder field")
+	}
+	fl := Field{ID: "repos", Kind: Multi, Opts: []Opt{{Value: "be"}, {Value: "fe"}}}
+	f.Toggle(fl, 1)
+	f.Toggle(fl, 0)
+	if got := f.Build().Repos; len(got) != 2 || got[0] != "be" {
+		t.Errorf("Repos = %v, want [be fe]", got)
+	}
+	// Two repos: "Prompt to" picks the session that gets the prompt. Unticking it falls back to the first repo.
+	if !has("lead") || f.Build().Lead != "" {
+		t.Fatal("two ticked repos: want the Prompt to field, with no lead saved until you pick one")
+	}
+	f.Set("lead", "fe")
+	if tk := f.Build(); tk.Lead != "fe" || !strings.HasPrefix(Preview(cfg, tk), "cd /x/fe\n") {
+		t.Errorf("lead = %q, preview starts %q", tk.Lead, strings.SplitN(Preview(cfg, tk), "\n", 2)[0])
+	}
+	f.Toggle(fl, 1)
+	if has("lead") || f.Build().Lead != "" {
+		t.Error("one repo: no Prompt to field, and no lead")
+	}
+	f.Set("project", "")
+	if has("repos") || !has("dir") {
+		t.Error("no project: want the folder field and no repos field")
+	}
+	f.Set("dir", " /tmp/notes ")
+	if tk := f.Build(); tk.Dir != "/tmp/notes" || tk.Repos != nil {
+		t.Errorf("Build = dir %q repos %v", tk.Dir, tk.Repos)
 	}
 }

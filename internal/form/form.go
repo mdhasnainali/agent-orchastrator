@@ -5,6 +5,8 @@ package form
 import (
 	"fmt"
 	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -38,8 +40,23 @@ func Validate(cfg config.Config, t task.Task) (hint string, err error) {
 	case t.Permission == "dontAsk" && len(t.AllowedTools) == 0:
 		return "", problem("tools", "dontAsk needs at least one allowed tool, or Claude can do nothing. Tick a tool, or pick another permission mode")
 	}
-	if _, ok := cfg.Project(t.Project); !ok {
-		return "", problem("project", "project %q is not in config.yaml", t.Project)
+	if t.Project == "" {
+		if strings.TrimSpace(t.Dir) == "" {
+			return "", problem("dir", "a task with no project needs a folder to work in")
+		}
+	} else {
+		p, ok := cfg.Project(t.Project)
+		if !ok {
+			return "", problem("project", "project %q is not in config.yaml", t.Project)
+		}
+		for _, n := range t.Repos {
+			if _, ok := p.Repos[n]; !ok {
+				return "", problem("repos", "project %q has no repo %q", t.Project, n)
+			}
+		}
+		if len(t.Repos) == 0 && len(p.Repos) > 1 {
+			return "", problem("repos", "tick at least one repo of %s", t.Project)
+		}
 	}
 	if t.Schedule != "" && t.Permission != "dontAsk" {
 		hint = "This task will stop at Needs you when it needs approval."
@@ -64,12 +81,24 @@ func Preview(cfg config.Config, t task.Task) string {
 		if i == len(args)-1 && len(a) > 40 {
 			a = a[:40] + "…"
 		}
-		short[i] = fmt.Sprintf("%q", a)
+		short[i] = a
+		if a == "" || strings.ContainsAny(a, " \t\n\"'{}()*$…") { // quote only what a shell would split
+			short[i] = fmt.Sprintf("%q", a)
+		}
 	}
-	return "cd " + projectPath(cfg, t.Project) + "\nclaude " + strings.Join(short, " ")
+	dir := t.Dir
+	if t.Project != "" {
+		p, _ := cfg.Project(t.Project)
+		names := t.RepoOrder()
+		if len(names) == 0 {
+			names = p.RepoNames()
+		}
+		if len(names) > 0 {
+			dir = p.Repos[names[0]].Path
+		}
+	}
+	return "cd " + dir + "\nclaude " + strings.Join(short, " ")
 }
-
-func projectPath(cfg config.Config, name string) string { p, _ := cfg.Project(name); return p.Path }
 
 // Kind is how a field is edited.
 type Kind int
@@ -198,6 +227,7 @@ func New(cfg config.Config, in task.Task, templates []string) *Form {
 	proj, _ := cfg.Project(in.Project)
 	v := f.Vals
 	v["template"], v["title"], v["prompt"], v["project"] = "", in.Title, in.Prompt, in.Project
+	v["repos"], v["dir"], v["lead"] = strings.Join(in.Repos, ","), in.Dir, in.Lead
 	v["model"], v["effort"] = pick(in.Model, proj.Model), pick(in.Effort, proj.Effort)
 	if in.ID != "" {
 		v["model"], v["effort"] = in.Model, in.Effort
@@ -365,16 +395,33 @@ func (f *Form) Fields() []Field {
 		Hint: "Used for the file name and the session name."})
 	add(Field{ID: "prompt", Label: "Prompt", Kind: Area, Placeholder: "What should Claude do? Be specific about the goal.",
 		Hint: "ctrl+e opens your editor. ctrl+o asks Claude to improve the text."})
-	var projects []Opt
+	projects := []Opt{{"No project", "", "The task works in the folder you type below."}}
 	for _, n := range f.Cfg.ProjectNames() {
 		p, _ := f.Cfg.Project(n)
-		projects = append(projects, Opt{n, n, p.Path})
+		projects = append(projects, Opt{n, n, strings.Join(p.RepoNames(), ", ")})
 	}
 	perms := append([]Opt{}, permissions...)
 	if f.Cfg.AllowBypassPermissions {
 		perms = append(perms, bypass)
 	}
 	add(Field{ID: "project", Label: "Project", Kind: Choice, Opts: projects})
+	if v["project"] == "" {
+		add(Field{ID: "dir", Label: "Folder", Kind: Text, Placeholder: "/home/you/notes", Hint: "The session starts in this folder."})
+	} else if p, _ := f.Cfg.Project(v["project"]); len(p.Repos) > 1 {
+		var repos []Opt
+		for _, n := range p.RepoNames() {
+			repos = append(repos, Opt{n, n, p.Repos[n].Path})
+		}
+		add(Field{ID: "repos", Label: "Repos", Kind: Multi, Opts: repos, Hint: "One session for each ticked repo, each in its own folder."})
+		if on := f.tickedRepos(); len(on) > 1 {
+			var leads []Opt
+			for _, n := range on {
+				leads = append(leads, Opt{n, n, ""})
+			}
+			add(Field{ID: "lead", Label: "Prompt to", Kind: Choice, Opts: leads,
+				Hint: "This repo's session gets the prompt. The other sessions wait for its message, then the sessions talk to each other."})
+		}
+	}
 	add(Field{ID: "model_family", Label: "Model", Kind: Choice, Opts: f.familyOpts()})
 	if vs := f.versionOpts(); len(vs) > 0 {
 		add(Field{ID: "model", Label: "Version", Kind: Choice, Opts: vs})
@@ -449,6 +496,19 @@ func (f *Form) Step(fl Field, d int) {
 	f.Set(fl.ID, fl.Opts[(i+d+len(fl.Opts))%len(fl.Opts)].Value)
 }
 
+// tickedRepos lists the ticked repos of the project, in the project's order.
+func (f *Form) tickedRepos() []string {
+	p, _ := f.Cfg.Project(f.Vals["project"])
+	on := f.Ticked("repos")
+	var out []string
+	for _, n := range p.RepoNames() {
+		if on[n] {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // Ticked tells which options of a Multi field are ticked.
 func (f *Form) Ticked(id string) map[string]bool {
 	out := map[string]bool{}
@@ -499,6 +559,7 @@ func (f *Form) Set(id, val string) {
 		if old == val {
 			return
 		}
+		f.Vals["repos"] = ""
 		was, _ := f.Cfg.Project(old)
 		now, _ := f.Cfg.Project(val)
 		move := func(key, oldDefault, newDefault string) {
@@ -520,6 +581,19 @@ func (f *Form) Build() task.Task {
 	v := f.Vals
 	t := f.In
 	t.Title, t.Prompt, t.Project = strings.TrimSpace(v["title"]), strings.TrimSpace(v["prompt"]), v["project"]
+	t.Repos, t.Dir = nil, ""
+	if t.Project == "" {
+		t.Dir = strings.TrimSpace(v["dir"])
+	} else {
+		for r := range f.Ticked("repos") {
+			t.Repos = append(t.Repos, r)
+		}
+		sort.Strings(t.Repos)
+	}
+	t.Lead = ""
+	if on := f.tickedRepos(); len(on) > 1 && slices.Contains(on, v["lead"]) {
+		t.Lead = v["lead"]
+	}
 	t.Model = v["model"]
 	if t.Model == other {
 		t.Model = strings.TrimSpace(v["model_custom"])
@@ -587,8 +661,23 @@ func (f *Form) Preview() string {
 func (f *Form) Summary(now time.Time) []string {
 	t, v := f.Build(), f.Vals
 	var out []string
-	proj, _ := f.Cfg.Project(t.Project)
-	out = append(out, fmt.Sprintf("Runs in %s (%s).", t.Project, proj.Path))
+	switch {
+	case t.Project == "":
+		out = append(out, fmt.Sprintf("Runs in %s, with no project.", t.Dir))
+	case len(t.Repos) > 1:
+		out = append(out, fmt.Sprintf("Runs in %s: %d sessions, one per repo (%s). %s leads.", t.Project, len(t.Repos), strings.Join(t.Repos, ", "), t.Repos[0]))
+	default:
+		proj, _ := f.Cfg.Project(t.Project)
+		names := t.Repos
+		if len(names) == 0 {
+			names = proj.RepoNames()
+		}
+		if len(names) == 1 {
+			out = append(out, fmt.Sprintf("Runs in %s (%s).", t.Project, proj.Repos[names[0]].Path))
+		} else {
+			out = append(out, fmt.Sprintf("Runs in %s. No repo is ticked yet.", t.Project))
+		}
+	}
 	switch {
 	case t.Model == "":
 		out = append(out, "Model: Claude Code's default.")
