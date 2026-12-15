@@ -23,6 +23,7 @@ const (
 	Scheduled
 	Todo
 	Done
+	Review
 )
 
 type badge struct{ unicode, ascii, word string }
@@ -30,7 +31,7 @@ type badge struct{ unicode, ascii, word string }
 var badges = map[State]badge{
 	Needs: {"▲", "!", "Needs you"}, Working: {"●", "*", "Working"}, Ready: {"✓", "+", "Ready"},
 	Failed: {"✗", "x", "Failed"}, Stopped: {"■", "-", "Stopped"}, Scheduled: {"◆", "@", "Scheduled"},
-	Todo: {"○", "o", "To do"}, Done: {"✓", "+", "Done"},
+	Todo: {"○", "o", "To do"}, Done: {"✓", "+", "Done"}, Review: {"◎", "?", "Review"},
 }
 
 // Painter applies tokens. It is the only place that turns a token into a style.
@@ -51,6 +52,8 @@ func (p Painter) token(s State) color.Color {
 		return p.T.Danger
 	case Scheduled:
 		return p.T.Info
+	case Review:
+		return p.T.Secondary
 	}
 	return p.T.TextMuted
 }
@@ -152,7 +155,10 @@ func (p Painter) Panel(title string, lines []string, w, h int, focused bool) str
 		tl = p.Fg(p.T.BorderFocus).Bold(true)
 	}
 	inner := w - 2
-	t := " " + title + " "
+	t := ""
+	if title != "" {
+		t = " " + title + " "
+	}
 	if ansi.StringWidth(t) > inner-3 {
 		t = ansi.Truncate(t, max(inner-3, 0), "…")
 	}
@@ -169,8 +175,8 @@ func (p Painter) Panel(title string, lines []string, w, h int, focused bool) str
 	return strings.Join(out, "\n")
 }
 
-// Beside joins two multi-line blocks side by side.
-func Beside(l, r string) string { return lipgloss.JoinHorizontal(lipgloss.Top, l, r) }
+// Beside joins two multi-line blocks side by side, with a one-cell gutter between them.
+func Beside(l, r string) string { return lipgloss.JoinHorizontal(lipgloss.Top, l, " ", r) }
 
 // Spinner frames all have the same width.
 var spinnerFrames = []string{"●∙∙", "∙●∙", "∙∙●", "∙●∙"}

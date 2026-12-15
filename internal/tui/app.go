@@ -4,6 +4,7 @@ package tui
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"orch/internal/task"
+	"orch/internal/transcript"
 	"orch/internal/tui/keys"
 	"orch/internal/tui/theme"
 	"orch/internal/tui/ui"
@@ -19,6 +21,7 @@ import (
 
 const (
 	minW, minH = 60, 16
+	slowPoll   = 10 * time.Second // how often data is read when no task list is on screen
 )
 
 type mode int
@@ -27,7 +30,10 @@ const (
 	mMain mode = iota
 	mWatch
 	mForm
-	mDetail // narrow layout: the detail page of a task
+	mDetail  // narrow layout: the detail page of a task
+	mProject // the project editor
+	mTweak   // the tweak box: a new prompt for the last run
+	mPrompts // every prompt version of a task
 )
 
 type overlay int
@@ -37,9 +43,27 @@ const (
 	oHelp
 	oPalette
 	oConfirm
+	oDeleteProject
 )
 
-var tabNames = []string{"Home", "Tasks", "Calendar", "Learn"}
+// The tabs, in the order of the header. The number keys 1 to 5 follow this order.
+const (
+	tabHome = iota
+	tabProjects
+	tabTasks
+	tabCalendar
+	tabLearn
+)
+
+var tabNames = []string{"Home", "Projects", "Tasks", "Calendar", "Learn"}
+
+// confirm is the question of a popup. No is the default; do runs on Yes.
+type confirm struct {
+	title string
+	lines []string
+	yes   string
+	do    func() tea.Cmd
+}
 
 type spinMsg struct{}
 type themeMsg struct{}
@@ -87,17 +111,45 @@ type App struct {
 	daemon    bool
 	snap      Snapshot
 	learnCur  int
+	projCur   int
+	projOpen  string               // the open project page; "" shows the list
+	pe        *projEdit            // the open project editor, or nil
+	repoInfo  map[string]repoState // layout and folder check per repo path; cleared when projects change
 	watchT    int
 	watchS    int
+	usage     map[string]transcript.Usage // what each session used, by session id; filled for the task on screen
+	nofile    map[string]bool             // sessions that have no file
+	usageBusy bool                        // a read of session files is under way
 
 	calSel      time.Time // selected day
 	calFrom     time.Time // first day of the list view
 	calCur      int       // selected entry of the list view
 	calList     bool      // list view instead of month view
+	taskDay     time.Time // Tasks tab shows only the tasks of this day; zero = all
 	calCache    map[string]*calDay
 	calCacheKey string
 	snapGen     int
 	nowFn       func() time.Time // tests set this; nil means the real clock
+
+	homeList   bool     // Home shows the activity list instead of the board
+	boardCol   int      // selected board column
+	boardRow   int      // selected card in that column
+	tw         *tweakUI // the open tweak box, or nil
+	promptT    int      // the task whose prompts are shown
+	promptFrom mode     // the mode to go back to from the prompts page
+	watchFrom  mode     // the mode to go back to from the watch view
+	formFrom   mode     // the mode to go back to from the task form
+	fromHome   bool     // the task page was opened from Home; esc goes back there
+	ask        *confirm // the open confirmation popup, or nil
+
+	errHidden string    // the load error you dismissed; it stays hidden until it changes or goes away
+	errTasks  bool      // the load error is about the tasks folder, not about Claude
+	badHidden bool      // you dismissed the "broken task file" banner
+	loading   bool      // a load is under way
+	reload    bool      // something changed while a load was under way: load once more
+	lastLoad  time.Time // when the last load started
+	vaultAt   time.Time // when the vault was last scanned
+	logBusy   bool      // a `claude logs` call is under way
 }
 
 // New builds the demo app. Empty shows the empty state.
@@ -128,7 +180,7 @@ func (a *App) startSpin() tea.Cmd {
 
 // animate is true only while a Working row can be seen.
 func (a *App) animate() bool {
-	if a.still || (a.tab > 1 && a.mode == mMain) || a.mode == mForm {
+	if a.still || (a.tab != tabHome && !a.onTasks() && a.mode == mMain) || a.mode == mForm || a.mode == mProject {
 		return false
 	}
 	for _, t := range a.tasks {
@@ -163,12 +215,34 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, tea.Tick(time.Second, func(time.Time) tea.Msg { return themeMsg{} })
 	case loadedMsg:
+		a.loading = false
 		a.apply(m)
-		return a, tea.Batch(a.fetchLog(), a.startSpin())
+		cmds := []tea.Cmd{a.fetchLog(), a.fetchUsage(true), a.startSpin()}
+		if a.reload {
+			a.reload = false
+			cmds = append(cmds, a.load())
+		}
+		return a, tea.Batch(cmds...)
+	case usageMsg:
+		a.usageBusy = false
+		for id, u := range m.use {
+			a.usage[id] = u
+			delete(a.nofile, id)
+		}
+		for _, id := range m.missing {
+			a.nofile[id] = true
+		}
 	case pollMsg:
-		return a, tea.Batch(a.load(), a.pollTick())
+		if a.tab == tabHome || a.onTasks() || time.Since(a.lastLoad) >= slowPoll {
+			return a, tea.Batch(a.load(), a.pollTick())
+		}
+		return a, a.pollTick()
 	case logMsg:
+		a.logBusy = false
 		a.logs[m.id] = m.lines
+		if id := a.wantLog(); id != "" && id != m.id { // the selection moved while this one was read
+			return a, a.fetchLog()
+		}
 	case actionMsg:
 		if a.live != nil && a.live.Only && m.err == nil { // `orch task new` is done once the task is saved
 			if a.live.OnDone != nil {
@@ -176,10 +250,25 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return a, tea.Quit
 		}
+		if m.err != nil && m.form != nil && a.mode != mForm { // the save failed: the form comes back with your text
+			a.fs, a.mode = m.form, mForm
+			m.form.err = strings.SplitN(m.err.Error(), "\n", 2)[0]
+			return a, nil
+		}
 		if m.err != nil {
 			a.fail = m.err.Error()
 		} else if m.toast != "" {
 			return a, tea.Batch(a.setToast(m.toast), a.load())
+		}
+		return a, a.load()
+	case attachDoneMsg:
+		switch {
+		case m.err != nil:
+			a.fail = m.err.Error()
+		case m.detached && m.background:
+			return a, tea.Batch(a.setToast("Detached. The session keeps running. Press a to attach again."), a.load())
+		case m.detached:
+			return a, tea.Batch(a.setToast("Closed the chat. Its conversation is kept."), a.load())
 		}
 		return a, a.load()
 	case reloadMsg:
@@ -195,17 +284,25 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.mode == mForm && a.fs != nil {
 			a.formPaste(m.Content)
 		}
+		if a.mode == mProject && a.pe != nil {
+			a.projectPaste(m.Content)
+		}
+		if a.mode == mTweak && a.tw != nil {
+			a.tw.area.InsertString(m.Content)
+		}
+	case cloneDoneMsg:
+		return a, a.projectCloned(m)
 	case editedMsg, improvedMsg:
 		a.formMsg(m)
 	case tea.KeyPressMsg:
-		if m.String() == "ctrl+c" && a.mode != mForm { // in the form, ctrl+c cancels the form like esc
+		if m.String() == "ctrl+c" && a.mode != mForm && a.mode != mProject && a.mode != mTweak { // in an editor, ctrl+c cancels it like esc
 			return a, tea.Quit
 		}
 		cmd := a.key(m)
 		if a.quit {
 			return a, tea.Quit
 		}
-		return a, tea.Batch(cmd, a.startSpin(), a.fetchLog())
+		return a, tea.Batch(cmd, a.startSpin(), a.fetchLog(), a.fetchUsage(false))
 	}
 	return a, nil
 }
@@ -223,7 +320,6 @@ func typed(m tea.KeyPressMsg) string {
 func (a *App) View() tea.View {
 	v := tea.NewView(a.render())
 	v.AltScreen = true
-	v.MouseMode = tea.MouseModeCellMotion
 	return v
 }
 
@@ -231,19 +327,36 @@ func (a *App) render() string {
 	if a.w < minW || a.h < minH {
 		return fmt.Sprintf("Terminal too small.\nNeed %d×%d, now %d×%d.", minW, minH, a.w, a.h)
 	}
-	bodyH := a.h - 3
+	// Room to breathe: a blank line under the header and a one-cell margin at the sides, when they fit.
+	pad, gap := 0, 0
+	if a.w >= 102 {
+		pad = 1
+	}
+	if a.h >= 36 { // below this the task page needs every line
+		gap = 1
+	}
+	bodyH := a.h - 3 - gap
+	a.w -= 2 * pad
 	var body string
 	switch {
 	case a.overlay == oHelp:
 		body = a.helpView(bodyH)
 	case a.overlay == oPalette:
 		body = a.paletteView(bodyH)
-	case a.overlay == oConfirm:
-		body = a.confirmView(bodyH)
+	case a.overlay == oConfirm, a.overlay == oDeleteProject:
+		body = a.askView(bodyH)
 	default:
 		body = a.screen(bodyH)
 	}
-	return a.header() + "\n" + body + "\n" + a.footer()
+	a.w += 2 * pad
+	if pad > 0 {
+		lines := strings.Split(body, "\n")
+		for i, l := range lines {
+			lines[i] = " " + ui.Fit(l, a.w-2) + " "
+		}
+		body = strings.Join(lines, "\n")
+	}
+	return a.header() + "\n" + strings.Repeat("\n", gap) + body + "\n" + a.footer()
 }
 
 func (a *App) screen(h int) string {
@@ -255,11 +368,19 @@ func (a *App) screen(h int) string {
 		s = a.formView(h)
 	case a.mode == mWatch:
 		s = a.watchView(h)
-	case a.tab == 0:
+	case a.mode == mProject:
+		s = a.projectEditView(h)
+	case a.mode == mTweak:
+		s = a.tweakView(h)
+	case a.mode == mPrompts:
+		s = a.promptsView(h)
+	case a.tab == tabHome:
 		s = a.homeView(h)
-	case a.tab == 1:
+	case a.tab == tabProjects:
+		s = a.projectsView(h)
+	case a.tab == tabTasks:
 		s = a.tasksView(h)
-	case a.tab == 2:
+	case a.tab == tabCalendar:
 		s = a.calendarView(h)
 	default:
 		s = a.learnView(h)
@@ -290,9 +411,17 @@ func (a *App) bannerLines() []string {
 		if a.live != nil {
 			msg = " ✗ Cannot read Claude sessions: " + strings.SplitN(a.errText, "\n", 2)[0]
 		}
+		if a.errTasks {
+			msg = " ✗ Cannot read the tasks folder: " + strings.SplitN(a.errText, "\n", 2)[0]
+		}
 		return []string{
 			a.p.Fg(a.p.T.Danger).Bold(true).Render(msg),
 			a.p.Muted("   Run  orch doctor  to check your Claude Code install.   [esc] dismiss")}
+	}
+	if bad := a.snap.Bad; len(bad) > 0 && !a.badHidden {
+		return []string{
+			a.p.Fg(a.p.T.Warn).Bold(true).Render(fmt.Sprintf(" ▲ %d task file(s) cannot be read, so they are not shown. First: %s: %v", len(bad), filepath.Base(bad[0].Path), bad[0].Err)),
+			a.p.Muted("   Fix the file, or run  orch doctor  to list them all.   [esc] dismiss")}
 	}
 	return nil
 }
@@ -321,55 +450,93 @@ func (a *App) header() string {
 			label += fmt.Sprintf(" %s%d", sym, needs)
 		}
 		if i == a.tab && a.mode != mWatch {
-			tabs = append(tabs, a.p.Fg(a.p.T.BorderFocus).Bold(true).Render("["+label+"]"))
+			tabs = append(tabs, a.p.Fg(a.p.T.BorderFocus).Bold(true).Underline(true).Render(label))
 		} else {
 			tabs = append(tabs, a.p.Muted(label))
 		}
 	}
-	left := " " + a.p.Fg(a.p.T.BorderFocus).Bold(true).Render("orch") + "   " + strings.Join(tabs, "  ")
-	var right string
+	left := " " + a.p.Fg(a.p.T.BorderFocus).Bold(true).Render("orch") + "    " + strings.Join(tabs, "   ")
+	// The right side, longest first; the first one that fits is shown. The scheduler state goes last.
+	var rights []string
 	if a.mode == mWatch {
-		right = a.p.Muted("watching " + a.tasks[a.watchT].ID)
+		rights = []string{a.p.Muted("watching " + a.tasks[a.watchT].ID)}
 	} else {
-		parts := []string{}
-		if needs > 0 {
-			parts = append(parts, a.p.Fg(a.p.T.Warn).Render(fmt.Sprintf("%d needs you", needs)))
-		}
-		parts = append(parts, a.p.Fg(a.p.T.Working).Render(fmt.Sprintf("%d running", running)))
-		dot := a.p.Fg(a.p.T.OK).Render("●")
-		word := "daemon"
+		run := a.p.Fg(a.p.T.Working).Render(fmt.Sprintf("%d running", running))
+		dot, word := a.p.Fg(a.p.T.OK).Render("●"), "daemon"
 		if a.banner == 1 {
 			dot = a.p.Fg(a.p.T.Warn).Render("▲")
 		}
-		right = strings.Join(parts, a.p.Muted(" · ")) + a.p.Muted(" · "+word+" ") + dot + " "
 		if a.live != nil {
-			dot, word = a.p.Fg(a.p.T.OK).Render("●"), "scheduler"
+			word = "scheduler"
 			if !a.daemon {
 				dot, word = a.p.Fg(a.p.T.Warn).Render("○"), "scheduler off"
 			}
-			right = strings.Join(parts, a.p.Muted(" · ")) + a.p.Muted(" · "+word+" ") + dot + " "
+		}
+		sep := a.p.Muted(" · ")
+		state := a.p.Muted(word+" ") + dot
+		rights = []string{run + sep + state, state, dot}
+		if needs > 0 {
+			rights = append([]string{a.p.Fg(a.p.T.Warn).Render(fmt.Sprintf("%d needs you", needs)) + sep + rights[0]}, rights...)
+		}
+	}
+	right := ""
+	for _, r := range rights {
+		if ansi.StringWidth(left)+1+ansi.StringWidth(r)+1 <= a.w {
+			right = r + " "
+			break
 		}
 	}
 	gap := max(a.w-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
 	return ui.Fit(left+strings.Repeat(" ", gap)+right, a.w)
 }
 
+// keyHint is one footer hint: the key as a small chip, then what it does.
+func (a *App) keyHint(key, label string) string {
+	return a.p.On(" "+key+" ", a.p.T.TextStrong, a.p.T.Selection, false) + " " + a.p.Muted(label)
+}
+
+// section is a rule with a name, after a blank line unless it starts the list.
+func (a *App) section(lines []string, name string, cw int) []string {
+	if len(lines) > 0 {
+		lines = append(lines, "")
+	}
+	return append(lines, a.rule(name, cw))
+}
+
 func (a *App) footerContext() string {
 	switch {
+	case a.overlay == oHelp:
+		return "help"
+	case a.overlay == oPalette:
+		return "palette"
+	case a.overlay != oNone:
+		return "confirm"
+	case a.filtering:
+		return "filter"
 	case a.mode == mForm:
 		return "form"
 	case a.mode == mWatch:
 		return "watch"
-	case a.tab == 2 && a.calList:
+	case a.mode == mPrompts:
+		return "prompts"
+	case a.tab == tabCalendar && a.calList:
 		return "agenda"
-	case a.tab == 2:
+	case a.tab == tabCalendar:
 		return "calendar"
-	case a.tab > 1:
+	case a.tab == tabProjects && a.projOpen != "":
+		return "project"
+	case a.tab == tabProjects:
+		return "projects"
+	case a.tab == tabLearn:
 		return "other"
 	case len(a.tasks) == 0:
 		return "empty"
-	case a.tab == 0:
+	case a.onBoard():
+		return "board"
+	case a.tab == tabHome:
 		return "home"
+	case a.mode == mDetail:
+		return "detail"
 	case a.w < 100 && a.mode == mMain:
 		return "narrow"
 	case a.sessFoc:
@@ -383,8 +550,19 @@ func (a *App) footer() string {
 	if a.mode == mForm && a.fs != nil {
 		parts = a.formFooter()
 	}
+	if a.mode == mProject && a.pe != nil {
+		parts = a.projectFooter()
+	}
+	if a.mode == mTweak && a.tw != nil {
+		parts = a.tweakFooter()
+	}
+	editing := a.mode == mForm || a.mode == mProject || a.mode == mTweak
+	if a.overlay == oConfirm || a.overlay == oDeleteProject {
+		k := a.keyHint
+		parts = []string{k("←→", "choose"), k("enter", "select"), k("y", "yes"), k("esc", "no")}
+	}
 	for _, spec := range keys.Footer[a.footerContext()] {
-		if a.mode == mForm {
+		if editing {
 			break
 		}
 		id, label, _ := strings.Cut(spec, ":")
@@ -392,13 +570,16 @@ func (a *App) footer() string {
 		if label == "" {
 			label = h.Desc
 		}
-		parts = append(parts, a.p.Fg(a.p.T.BorderFocus).Bold(true).Render(h.Key)+" "+a.p.Muted(label))
+		parts = append(parts, a.keyHint(h.Key, label))
 	}
 	left := " " + strings.Join(parts, "   ")
 	right := a.p.Muted("ctrl+p commands ")
+	if n, ok := a.todayTokens(); ok {
+		right = a.p.Muted(fmt.Sprintf("today · %s tokens · ", tokens(n))) + right
+	}
 	gap := a.w - ansi.StringWidth(left) - ansi.StringWidth(right)
 	line1 := left
-	if gap > 1 {
+	if gap > 1 && !editing && a.overlay == oNone && !a.filtering { // only where ctrl+p works
 		line1 += strings.Repeat(" ", gap) + right
 	}
 	line2 := a.p.Muted(" Demo data · nothing here is real")
@@ -416,6 +597,13 @@ func (a *App) footer() string {
 		if a.fs.armed {
 			line2 = " " + a.p.Fg(a.p.T.Warn).Bold(true).Render("▲ Discard this task? Press esc again to discard it, or any other key to keep editing.")
 		}
+	} else if a.mode == mProject && a.pe != nil && (a.pe.err != "" || a.pe.armed) {
+		line2 = " " + a.p.Fg(a.p.T.Danger).Bold(true).Render("✗ "+a.pe.err)
+		if a.pe.armed {
+			line2 = " " + a.p.Fg(a.p.T.Warn).Bold(true).Render("▲ Discard this project? Press esc again to discard it, or any other key to keep editing.")
+		}
+	} else if a.mode == mTweak && a.tw != nil && a.tw.err != "" {
+		line2 = " " + a.p.Fg(a.p.T.Danger).Bold(true).Render("✗ "+a.tw.err)
 	} else if a.fail != "" {
 		line2 = " " + a.p.Fg(a.p.T.Danger).Bold(true).Render("✗ "+strings.SplitN(a.fail, "\n", 2)[0]+"  (esc hides)")
 	} else if a.toast != "" {

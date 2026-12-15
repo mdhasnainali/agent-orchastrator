@@ -243,13 +243,25 @@ func (a *App) cell(day time.Time, info *calDay, cw, rowH int, sel, today, inMont
 		l, r := a.sym("▌", "["), a.sym("▐", "]")
 		edgeL, edgeR = seg{l, a.p.T.BorderFocus, true}, seg{r, a.p.T.BorderFocus, true}
 	}
-	num := seg{fmt.Sprintf("%2d", day.Day()), numFg, sel || today}
+	num := seg{fmt.Sprintf("%2d", day.Day()), numFg, sel}
 	dot := seg{t: " "}
 	if today {
-		num.fg = a.p.T.BorderFocus
-		dot = seg{a.sym("●", "*"), a.p.T.BorderFocus, true}
+		// Solid badge (reverse video, so it also shows with NO_COLOR). The selection frame is a thin edge, so the two never look alike.
+		num = seg{a.p.Fg(a.p.T.BorderFocus).Bold(true).Reverse(true).Render(fmt.Sprintf("%2d ", day.Day())), nil, false}
+		dot = seg{}
+	}
+	room := tw - 2
+	if rowH == 1 {
+		room -= 3 // the day number shares the line
 	}
 	chips := a.chips(info)
+	width := 0
+	for _, c := range chips {
+		width += ansi.StringWidth(c.t)
+	}
+	if width > room { // too many kinds for the tile: the total, so no count is cut in half
+		chips = []seg{{t: fmt.Sprintf("×%d", info.total()), fg: a.p.T.Text}}
+	}
 	if !inMonth {
 		for i := range chips {
 			chips[i].fg = a.p.T.TextMuted
@@ -440,9 +452,9 @@ func (a *App) monthView(h int) string {
 	info := data[dayKey(sel)]
 	if wide {
 		left := append(grid, "", a.legend(inner))
-		right := a.dayLines(sel, info, a.w-leftW-4)
+		right := a.dayLines(sel, info, a.w-leftW-5)
 		l := a.p.Panel(title, left, leftW, h, true)
-		r := a.p.Panel("Day", window(right, 0, ih), a.w-leftW, h, false)
+		r := a.p.Panel("Day", window(right, 0, ih), a.w-leftW-1, h, false)
 		return ui.Beside(l, r)
 	}
 	lines := append(grid, a.p.Muted(strings.Repeat("─", inner)))
@@ -520,10 +532,17 @@ func (a *App) calKey(m tea.KeyPressMsg) tea.Cmd {
 		a.calFrom, a.calCur = a.calSel, 0
 	case a.is(m, "new"):
 		return a.openTaskForm(task.Task{At: a.calSel.Format("2006-01-02") + "T09:00"}, false)
+	case a.is(m, "day-tasks"), !a.calList && a.is(m, "enter"):
+		day := a.calSel
+		if a.calList {
+			if _, flat, _ := a.agenda(); len(flat) > 0 {
+				day = startOfDay(flat[clamp(a.calCur, len(flat))].At)
+			}
+		}
+		a.goTab(tabTasks)
+		a.taskDay, a.taskCur, a.scope = day, 0, 0
 	case a.calList:
 		return a.agendaKey(m)
-	case a.is(m, "enter"):
-		a.calFrom, a.calCur, a.calList = a.calSel, 0, true
 	case a.is(m, "cal-move"):
 		d := map[string]int{"left": -1, "h": -1, "right": 1, "l": 1, "up": -7, "k": -7, "down": 7, "j": 7}[m.String()]
 		a.calSel = a.calSel.AddDate(0, 0, d)
@@ -545,7 +564,7 @@ func (a *App) agendaKey(m tea.KeyPressMsg) tea.Cmd {
 		}
 		for i, t := range a.tasks {
 			if t.ID == e.Task {
-				a.goTab(1)
+				a.goTab(tabTasks)
 				a.filter, a.scope = "", 0
 				for n, v := range a.visibleTasks() {
 					if v == i {

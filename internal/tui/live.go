@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"orch/internal/runner"
 	"orch/internal/sched"
 	"orch/internal/task"
+	"orch/internal/transcript"
 	"orch/internal/tui/ui"
 	"orch/internal/vault"
 )
@@ -18,14 +20,16 @@ import (
 // Live connects the screens to real tasks and sessions.
 type Live struct {
 	R      runner.Runner
-	Open   *task.Task   // open the task form at start: a new task (empty ID) or the one to edit
-	Only   bool         // quit when the form is done (`orch task new`)
-	OnDone func(string) // called with the result line when Only is set
+	Usage  *transcript.Reader // reads the session files; NewLive makes one when it is nil
+	Open   *task.Task         // open the task form at start: a new task (empty ID) or the one to edit
+	Only   bool               // quit when the form is done (`orch task new`)
+	OnDone func(string)       // called with the result line when Only is set
 }
 
 type loadedMsg struct {
 	snap   Snapshot
 	err    error
+	fatal  bool // the tasks folder cannot be read: there is nothing to show
 	daemon bool
 }
 type pollMsg struct{}
@@ -36,13 +40,20 @@ type logMsg struct {
 type actionMsg struct {
 	toast string
 	err   error
+	form  *formUI // set when a save failed: the form to open again
 }
 type reloadMsg struct{ err error }
 
 // NewLive builds the app with real data.
 func NewLive(l Live) *App {
 	a := New(true)
+	if l.Usage == nil {
+		l.Usage = transcript.NewReader()
+	}
 	a.live, a.logs, a.prevState = &l, map[string][]string{}, map[string]ui.State{}
+	a.usage, a.nofile = map[string]transcript.Usage{}, map[string]bool{}
+	a.p.ASCII = a.p.ASCII || l.R.Cfg.Icons == "ascii"
+	a.still = a.still || l.R.Cfg.ReduceMotion
 	if l.Open != nil {
 		a.openTaskForm(*l.Open, l.Open.ID != "")
 	}
@@ -60,12 +71,23 @@ func (a *App) pollTick() tea.Cmd {
 	return tea.Tick(a.pollEvery(), func(time.Time) tea.Msg { return pollMsg{} })
 }
 
+// load reads tasks, sessions and the vault in the background. One load runs at a time; the vault is
+// scanned at most every 30 seconds, except on the tabs that show it.
 func (a *App) load() tea.Cmd {
-	l := a.live
+	if a.loading && time.Since(a.lastLoad) < 40*time.Second { // longer than a claude call can take
+		a.reload = true
+		return nil
+	}
+	a.loading, a.lastLoad = true, time.Now()
+	scan := a.tab == tabCalendar || a.tab == tabLearn || time.Since(a.vaultAt) >= 30*time.Second
+	if scan {
+		a.vaultAt = a.lastLoad
+	}
+	l, prev := a.live, a.snap
 	return func() tea.Msg {
 		tasks, bad, err := l.R.Store.List()
 		if err != nil {
-			return loadedMsg{err: err}
+			return loadedMsg{err: err, fatal: true}
 		}
 		agents, err := l.R.Claude.Agents()
 		snap := Build(tasks, func(id string) []task.Run { r, _ := l.R.Store.ReadRuns(id); return r }, agents, time.Now())
@@ -74,8 +96,11 @@ func (a *App) load() tea.Cmd {
 		var items []vault.Item
 		if root := l.R.Cfg.Vault.Path; root != "" { // read only the vault folder you set in config.yaml
 			snap.VaultOn = true
-			items = vault.Open(vault.Items(root, now))
-			snap.Tracks, snap.Warn = vault.Tracks(root), vault.Warnings(root, now)
+			items, snap.Tracks, snap.Warn = prev.Items, prev.Tracks, prev.Warn
+			if scan {
+				items = vault.Open(vault.Items(root, now))
+				snap.Tracks, snap.Warn = vault.Tracks(root), vault.Warnings(root, now)
+			}
 		}
 		snap.Items = items
 		return loadedMsg{snap: snap, err: err, daemon: sched.Running()}
@@ -83,22 +108,34 @@ func (a *App) load() tea.Cmd {
 }
 
 func (a *App) apply(m loadedMsg) {
+	a.errTasks = m.fatal
 	if m.err != nil {
-		a.fail, a.banner = "", 2
 		a.errText = m.err.Error()
-		return
-	}
-	if a.banner == 2 {
-		a.banner = 0
+		if a.errText != a.errHidden { // an error you dismissed stays away until it changes
+			a.fail, a.banner = "", 2
+		}
+		if m.fatal || a.loaded { // keep what is on screen; a first load still shows the tasks
+			return
+		}
+	} else {
+		a.errHidden = ""
+		if a.banner == 2 {
+			a.banner = 0
+		}
 	}
 	a.daemon = m.daemon
-	if !m.daemon { // the daemon sends them when it runs, so you never get two
+	if !m.daemon && m.err == nil { // the daemon sends them when it runs, so you never get two
 		a.notifyChanges(m.snap)
 	}
+	restore := a.hold()
 	a.tasks, a.rows, a.src, a.nextRun = m.snap.Tasks, m.snap.Rows, m.snap.Src, m.snap.Next
-	a.loaded = true
+	a.loaded = a.loaded || m.err == nil
 	a.snapGen++
 	a.snap = m.snap
+	restore()
+	if len(a.snap.Bad) == 0 {
+		a.badHidden = false
+	}
 	if a.banner == 1 && m.daemon {
 		a.banner = 0
 	}
@@ -111,6 +148,83 @@ func (a *App) apply(m loadedMsg) {
 	}
 	a.homeCur = clamp(a.homeCur, len(a.visibleRows()))
 	a.taskCur = clamp(a.taskCur, len(a.visibleTasks()))
+}
+
+// sessKey names a session row across reloads. A continue reuses the session id, so the run is part of it.
+func sessKey(s Sess) string { return fmt.Sprintf("%d|%s|%s", s.Run, s.Repo, s.Session) }
+
+func sessIndex(t Task, key string) int {
+	return slices.IndexFunc(t.Sessions, func(s Sess) bool { return sessKey(s) == key })
+}
+
+func (a *App) taskIndex(id string) int {
+	return slices.IndexFunc(a.tasks, func(t Task) bool { return t.ID == id })
+}
+
+// hold remembers the selection and the open pages by id, because a reload moves the positions: a new
+// run goes first, a removed task shifts the rest. The function it returns finds them again in the new
+// data, and closes a page whose task or session is gone.
+func (a *App) hold() func() {
+	old := a.tasks
+	taskID := func(t int) string {
+		if t < 0 || t >= len(old) {
+			return ""
+		}
+		return old[t].ID
+	}
+	sessOf := func(t, s int) string {
+		if t < 0 || t >= len(old) || s < 0 || s >= len(old[t].Sessions) {
+			return ""
+		}
+		return sessKey(old[t].Sessions[s])
+	}
+	selT, selS := "", ""
+	if vis := a.visibleTasks(); len(vis) > 0 {
+		t := vis[clamp(a.taskCur, len(vis))]
+		selT, selS = taskID(t), sessOf(t, a.sessCur)
+	}
+	watchT, watchS, promptT := taskID(a.watchT), sessOf(a.watchT, a.watchS), taskID(a.promptT)
+	var tweakT string
+	var tweakS []string
+	if a.tw != nil {
+		tweakT = taskID(a.tw.t)
+		for _, r := range a.tw.rows {
+			tweakS = append(tweakS, sessOf(a.tw.t, r.s))
+		}
+	}
+	return func() {
+		for n, i := range a.visibleTasks() {
+			if a.tasks[i].ID == selT {
+				a.taskCur = n
+				if s := sessIndex(a.tasks[i], selS); s >= 0 {
+					a.sessCur = s
+				}
+			}
+		}
+		gone := false
+		switch {
+		case a.mode == mWatch:
+			if a.watchT = a.taskIndex(watchT); a.watchT >= 0 {
+				a.watchS = sessIndex(a.tasks[a.watchT], watchS)
+			}
+			gone = a.watchT < 0 || a.watchS < 0
+		case a.mode == mPrompts:
+			a.promptT = a.taskIndex(promptT)
+			gone = a.promptT < 0
+		case a.tw != nil:
+			if a.tw.t = a.taskIndex(tweakT); a.tw.t >= 0 {
+				for i := range a.tw.rows {
+					a.tw.rows[i].s = sessIndex(a.tasks[a.tw.t], tweakS[i])
+					gone = gone || a.tw.rows[i].s < 0
+				}
+			}
+			gone = gone || a.tw.t < 0
+		}
+		if gone {
+			a.mode, a.tw, a.sessFoc, a.watchT, a.watchS, a.promptT = mMain, nil, false, 0, 0, 0
+			a.fail = "The task of that page is gone, so the page was closed."
+		}
+	}
 }
 
 // notifyChanges sends a notification when a task's session turns blocked, done or failed.
@@ -149,7 +263,7 @@ func (a *App) logOf(s Sess) []string {
 
 // wantLog is the session whose output is on screen.
 func (a *App) wantLog() string {
-	if a.live == nil || a.tab > 1 {
+	if a.live == nil || (a.tab != tabHome && !a.onTasks()) {
 		return ""
 	}
 	t, s, ok := a.current()
@@ -164,9 +278,10 @@ func (a *App) wantLog() string {
 
 func (a *App) fetchLog() tea.Cmd {
 	id := a.wantLog()
-	if id == "" {
+	if id == "" || a.logBusy { // one read at a time; logMsg asks again when the selection moved
 		return nil
 	}
+	a.logBusy = true
 	l := a.live
 	return func() tea.Msg {
 		out, _ := l.R.Claude.Logs(id)
@@ -175,11 +290,55 @@ func (a *App) fetchLog() tea.Cmd {
 	}
 }
 
+type usageMsg struct {
+	use     map[string]transcript.Usage
+	missing []string // sessions with no file
+}
+
+// fetchUsage reads the session files of the task on screen. Sessions that are done are read once; sessions
+// that still work are read again when refresh is set.
+func (a *App) fetchUsage(refresh bool) tea.Cmd {
+	if a.live == nil || a.usageBusy || (a.tab != tabHome && !a.onTasks()) || len(a.tasks) == 0 {
+		return nil
+	}
+	t, _, _ := a.current()
+	if a.tw != nil {
+		t = a.tw.t // the tweak box shows the context use of its task's sessions
+	}
+	if t >= len(a.tasks) {
+		return nil
+	}
+	var want []string
+	for _, s := range a.tasks[t].Sessions {
+		_, have := a.usage[s.Session]
+		have = have || a.nofile[s.Session]
+		if s.Session != "" && (!have || refresh && (s.State == ui.Working || s.State == ui.Needs)) {
+			want = append(want, s.Session)
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	a.usageBusy = true
+	reader := a.live.Usage
+	return func() tea.Msg {
+		msg := usageMsg{use: map[string]transcript.Usage{}}
+		for _, id := range want {
+			if u, err := reader.Get(id); err == nil {
+				msg.use[id] = u
+			} else {
+				msg.missing = append(msg.missing, id)
+			}
+		}
+		return msg
+	}
+}
+
 // act runs fn in the background and shows its result as a toast.
 func (a *App) act(start string, fn func() (string, error)) tea.Cmd {
 	run := func() tea.Msg {
 		msg, err := fn()
-		return actionMsg{msg, err}
+		return actionMsg{toast: msg, err: err}
 	}
 	if start == "" {
 		return run
@@ -199,7 +358,15 @@ func (a *App) attach(t, s int) tea.Cmd {
 			cmd.Dir = dir
 		}
 	}
-	return tea.ExecProcess(cmd, func(err error) tea.Msg { return reloadMsg{err} })
+	ac := &attachCmd{cmd: cmd}
+	return tea.Exec(ac, func(err error) tea.Msg { return attachDoneMsg{err, ac.detached, sess.ID != ""} })
+}
+
+// attachDoneMsg comes back when you leave a session you attached to.
+type attachDoneMsg struct {
+	err        error
+	detached   bool // you pressed a detach key
+	background bool // a background session: it keeps running after a detach
 }
 
 // liveKey handles the actions that need real data. handled=false falls back to the shared keys.
@@ -217,44 +384,25 @@ func (a *App) liveKey(m tea.KeyPressMsg, t, s int, ok bool) (tea.Cmd, bool) {
 			run, err := R.Run(tk, "manual")
 			return fmt.Sprintf("Started %s run %d · %s · %s", tk.ID, run.Run, orDefault(tk.Model), orDefault(tk.Effort)), err
 		}), true
-	case is("fork") && a.tab == 1 && ok && isTask && a.tasks[t].Sessions[s].Session != "":
+	case is("fork") && (a.onTasks() || a.onBoard()) && ok && isTask && a.tasks[t].Sessions[s].Session != "":
 		tk, base := a.src[t], a.tasks[t].Sessions[s].Session
 		return a.act("Forking…", func() (string, error) {
 			run, err := R.RunFrom(tk, "manual", base)
 			return fmt.Sprintf("Started %s run %d as a fork", tk.ID, run.Run), err
 		}), true
-	case is("enter"):
-		if len(a.tasks) == 0 {
-			return nil, true
-		}
-		if !ok { // an Upcoming row: open the task
-			for n, i := range a.visibleTasks() {
-				if i == t {
-					a.goTab(1)
-					a.taskCur = n
-				}
-			}
-			return nil, true
-		}
+	case is("attach") && ok:
 		return a.attach(t, s), true
-	case is("done") && a.tab == 1 && isTask:
+	case is("done") && (a.onTasks() || a.onBoard()) && isTask:
+		id, status := a.src[t].ID, nextDone(a.src[t].Status, a.tasks[t].Count > 0)
+		return a.act("", func() (string, error) { return statusToast(id, status), R.SetStatus(id, status) }), true
+	case is("todo") && (a.onTasks() || a.onBoard()) && isTask:
 		tk := a.src[t]
-		return a.act("", func() (string, error) {
-			tk.Status = map[bool]string{true: "todo", false: "done"}[tk.Status == "done"]
-			return "Marked " + tk.ID + " " + tk.Status, R.Store.Save(&tk)
-		}), true
-	case is("edit") && a.tab == 1 && isTask:
+		if tk.Status == "todo" || tk.Status == "" {
+			return a.setToast(tk.ID + " is in To do already."), true
+		}
+		return a.act("", func() (string, error) { return statusToast(tk.ID, "todo"), R.SetStatus(tk.ID, "todo") }), true
+	case is("edit") && (a.onTasks() || a.onBoard()) && isTask:
 		return a.openTaskForm(a.src[t], true), true
 	}
 	return nil, false
-}
-
-// stop stops the session under the cursor.
-func (a *App) stop() tea.Cmd {
-	t, s, ok := a.current()
-	if !ok || a.tasks[t].Sessions[s].ID == "" {
-		return a.setToast("Nothing to stop.")
-	}
-	id, name := a.tasks[t].Sessions[s].ID, a.tasks[t].ID
-	return a.act("", func() (string, error) { return "Stopped " + name, a.live.R.Claude.Stop(id) })
 }

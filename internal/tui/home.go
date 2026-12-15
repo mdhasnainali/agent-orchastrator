@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"orch/internal/form"
 	"orch/internal/tui/ui"
 )
 
@@ -84,36 +85,28 @@ func (a *App) homeLines(iw int, focused bool) (lines []string, sel int) {
 	return lines, sel
 }
 
-func (a *App) homeView(h int) string {
-	if len(a.tasks) == 0 {
-		return a.emptyView(h, "Home")
-	}
-	if a.w < 100 {
-		lines, sel := a.homeLines(a.w-4, true)
-		return a.p.Panel(a.homeTitle(), a.withFilter(window(lines, sel, h-2), h-2), a.w, h, true)
-	}
-	lw := a.w * 56 / 100
-	lines, sel := a.homeLines(lw-4, true)
-	left := a.p.Panel(a.homeTitle(), a.withFilter(window(lines, sel, h-2), h-2), lw, h, true)
-	title, pre := a.preview(a.w-lw-4, h-2)
-	return ui.Beside(left, a.p.Panel(title, pre, a.w-lw, h, false))
-}
-
-func (a *App) homeTitle() string { return "Home" }
-
 // withFilter shows the filter text on the last line of a list.
 func (a *App) withFilter(lines []string, h int) []string {
-	if !a.filtering && a.filter == "" {
+	f := a.filterText()
+	if f == "" {
 		return lines
 	}
 	for len(lines) < h-1 {
 		lines = append(lines, "")
 	}
+	return append(lines[:h-1], f)
+}
+
+// filterText is the filter as typed, with a cursor while you type; "" when there is no filter.
+func (a *App) filterText() string {
+	if !a.filtering && a.filter == "" {
+		return ""
+	}
 	cursor := ""
 	if a.filtering {
 		cursor = "▏"
 	}
-	return append(lines[:h-1], a.p.Muted("/ ")+a.p.Plain(a.filter+cursor))
+	return a.p.Muted("/ ") + a.p.Plain(a.filter+cursor)
 }
 
 // preview is the right pane of Home: live output of the selected row.
@@ -126,13 +119,16 @@ func (a *App) preview(iw, h int) (string, []string) {
 	t := a.tasks[r.Task]
 	if r.Sess < 0 {
 		lines := []string{a.p.Fg(a.p.T.Info).Bold(true).Render("◆ Scheduled") + a.p.Muted(" · next run "+t.Next),
-			a.p.Fg(a.p.T.Secondary).Render(t.Model) + a.p.Muted(" · ") + a.p.Fg(a.p.T.Working).Render(t.Effort) + a.p.Muted(" · ") + a.p.Fg(a.p.T.Info).Render(t.Project), a.p.Muted(strings.Repeat("─", iw))}
+			a.p.Muted(form.ModelLabel(t.Model) + " · " + t.Effort + " · " + t.Project), a.p.Muted(strings.Repeat("─", iw))}
 		for _, l := range strings.Split(ansi.Wrap(t.Prompt, iw, ""), "\n") {
 			lines = append(lines, a.p.Plain(l))
 		}
 		return t.ID + " · next run", lines
 	}
 	s := t.Sessions[r.Sess]
+	if _, ok := a.useOf(s); ok && s.State != ui.Working && s.State != ui.Needs {
+		return fmt.Sprintf("%s · run %d · result", t.ID, s.Run), a.sessionHead(t, s, iw, h, true)
+	}
 	return "Watching " + t.ID + " · live output", a.sessionHead(t, s, iw, h, true)
 }
 
@@ -146,9 +142,17 @@ func (a *App) sessionHead(t Task, s Sess, iw, h int, withLog bool) []string {
 	if s.Why != "" {
 		head += a.p.Muted(" · " + s.Why)
 	}
-	lines := []string{head, a.p.Fg(a.p.T.Secondary).Render(t.Model) + a.p.Muted(" · ") + a.p.Fg(a.p.T.Working).Render(t.Effort) + a.p.Muted(" · ") + a.p.Fg(a.p.T.Info).Render(t.Project), a.p.Muted(strings.Repeat("─", iw))}
+	lines := []string{head, a.p.Muted(form.ModelLabel(t.Model) + " · " + t.Effort + " · " + t.Project), a.p.Muted(strings.Repeat("─", iw))}
 	if !withLog {
 		return lines
+	}
+	if u, ok := a.useOf(s); ok && s.State != ui.Working && s.State != ui.Needs {
+		// A finished session: its numbers and its last reply, not the raw screen text of `claude logs`.
+		body := a.useLines(u, u.Duration(), iw)
+		if room := h - len(lines) - len(body) - 3; room >= 3 {
+			body = append(append(body, ""), a.resultLines(u, iw, room)...)
+		}
+		return append(lines, body[:min(len(body), max(h-len(lines)-2, 1))]...)
 	}
 	var log []string
 	for _, l := range a.logOf(s) {
@@ -162,7 +166,7 @@ func (a *App) sessionHead(t Task, s Sess, iw, h int, withLog bool) []string {
 		lines = append(lines, a.logLine(l))
 	}
 	if s.State == ui.Needs {
-		lines = append(lines, "", a.p.Fg(a.p.T.Warn).Render("⏎ attach and answer"))
+		lines = append(lines, "", a.p.Fg(a.p.T.Warn).Render("a attach and answer · ctrl+] comes back"))
 	}
 	return lines
 }

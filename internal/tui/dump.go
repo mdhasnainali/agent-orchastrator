@@ -19,37 +19,17 @@ import (
 // press sends key names to the app, one by one.
 func press(a *App, keys ...string) {
 	for _, k := range keys {
-		var msg tea.KeyPressMsg
-		switch k {
-		case "enter":
-			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
-		case "esc":
-			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
-		case "tab":
-			msg = tea.KeyPressMsg{Code: tea.KeyTab}
-		case "right":
-			msg = tea.KeyPressMsg{Code: tea.KeyRight}
-		case "down":
-			msg = tea.KeyPressMsg{Code: tea.KeyDown}
-		case "shift+tab":
-			msg = tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
-		case "ctrl+c":
-			msg = tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
-		case "ctrl+p":
-			msg = tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl}
-		default:
-			msg = tea.KeyPressMsg{Code: rune(k[0]), Text: k}
-		}
-		a.Update(msg)
+		a.Update(keyOf(k))
 	}
 }
 
 // views are the key sequences that reach each screen from the start.
 var views = map[string][]string{
-	"home": {}, "watch": {"w"}, "tasks": {"2"}, "tasks-sessions": {"2", "tab"}, "tasks-detail": {"2", "right"},
+	"home": {}, "projects": {"2"}, "project-edit": {"2", "e"}, "project-delete": {"2", "x"}, "project-page": {"2", "j", "enter"}, "project-page-detail": {"2", "j", "enter", "right"}, "watch": {"v", "w"}, "tasks": {"3"}, "tasks-sessions": {"3", "tab"}, "tasks-detail": {"3", "right"},
 	"form": {"n"}, "form-filled": {"n", "F", "i", "x", " ", "f", "l", "a", "k", "y", "tab", "T", "h", "e", " ", "t", "e", "s", "t", " ", "f", "a", "i", "l", "s", "tab"},
-	"form-schedule": {"n", "t", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "right", "right", "right", "tab", "right", "tab", "tab"}, "form-edit": {"2", "e"}, "help": {"?"}, "palette": {"ctrl+p", "r"}, "confirm": {"x"},
-	"banner-scheduler": {"b"}, "banner-error": {"b", "b"}, "calendar": {"3"}, "calendar-list": {"3", "v"}, "filter": {"/", "f", "l"},
+	"form-schedule": {"n", "t", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "right", "right", "right", "tab", "right", "tab", "tab"}, "form-edit": {"3", "e"}, "help": {"?"}, "palette": {"ctrl+p", "r"}, "confirm": {"v", "x"},
+	"home-list": {"v"}, "board-review": {"l", "l"}, "tweak": {"l", "c", "a", "d", "d", " ", "a", " ", "t", "e", "s", "t", "shift+tab"}, "tweak-repos": {"l", "l", "j", "j", "c", "s", "h", "o", "w", "shift+tab", "l", "l"}, "prompts": {"l", "P"}, "task-page-tweaked": {"3", "enter"},
+	"banner-scheduler": {"b"}, "banner-error": {"b", "b"}, "calendar": {"4"}, "calendar-list": {"4", "v"}, "filter": {"/", "f", "l"},
 }
 
 // Dump writes every screen at four sizes to dir as .ansi (with color) and .txt (plain).

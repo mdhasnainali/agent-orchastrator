@@ -110,6 +110,7 @@ type editedMsg struct {
 type improvedMsg struct {
 	text string
 	err  error
+	form *formUI // the form that asked; an answer for a form that is closed is dropped
 }
 
 func (a *App) cfg() config.Config {
@@ -126,6 +127,8 @@ func demoConfig() config.Config {
 			"previa-api": {Path: "~/work/previa-api", Model: "claude-sonnet-5-5", Effort: "high", Permission: "acceptEdits"},
 			"infra":      {Path: "~/work/infra", Model: "claude-sonnet-5-5", Effort: "medium", Permission: "acceptEdits"},
 			"vault":      {Path: "~/notes", Model: "claude-haiku-5-5", Effort: "low", Permission: "dontAsk"},
+			"abc": {Repos: map[string]config.Repo{"be": {Path: "~/work/abc/be"}, "fe": {Path: "~/work/abc/fe", Prefix: "fe"}},
+				Model: "claude-sonnet-5-5", Effort: "high", Permission: "acceptEdits"},
 		},
 	}
 }
@@ -154,9 +157,6 @@ func newArea(a *App) textarea.Model {
 // openTaskForm shows the form for a new task (edit false) or for an existing one.
 func (a *App) openTaskForm(t task.Task, edit bool) tea.Cmd {
 	cfg := a.cfg()
-	if len(cfg.ProjectNames()) == 0 {
-		return a.setToast("Add a project under `projects:` in config.yaml first.")
-	}
 	names := config.Templates()
 	text := func(n string) string { s, _ := config.Template(n); return s }
 	if a.live == nil {
@@ -166,13 +166,17 @@ func (a *App) openTaskForm(t task.Task, edit bool) tea.Cmd {
 	f.TemplateText = text
 	fs := &formUI{f: f, edit: edit, inputs: map[string]*lineInput{}, area: newArea(a)}
 	fs.area.SetValue(f.Vals["prompt"])
+	a.formFrom = mMain
+	if a.mode == mDetail { // opened from a task page: go back to it
+		a.formFrom = mDetail
+	}
 	a.fs, a.mode = fs, mForm
 	a.setCur("title")
 	return nil
 }
 
 func (a *App) closeForm() tea.Cmd {
-	a.fs, a.mode = nil, mMain
+	a.fs, a.mode = nil, a.formFrom
 	if a.live != nil && a.live.Only {
 		a.quit = true
 	}
@@ -361,21 +365,21 @@ func (a *App) formSave() tea.Cmd {
 		return nil
 	}
 	t, runNow := fs.f.Build(), fs.f.RunNow()
-	a.fs, a.mode = nil, mMain
+	a.fs, a.mode = nil, a.formFrom
 	if a.live == nil {
 		return a.setToast("Demo: saved “" + t.Title + "”. Nothing was written.")
 	}
 	R := a.live.R
-	return a.act("", func() (string, error) {
+	return func() tea.Msg {
 		if err := R.Store.Save(&t); err != nil {
-			return "", err
+			return actionMsg{err: err, form: fs} // nothing was written: the form opens again
 		}
 		if !runNow {
-			return "Saved " + t.ID + " · " + t.Title, nil
+			return actionMsg{toast: "Saved " + t.ID + " · " + t.Title}
 		}
 		run, err := R.Run(t, "manual")
-		return fmt.Sprintf("Saved %s and started run %d", t.ID, run.Run), err
-	})
+		return actionMsg{toast: fmt.Sprintf("Saved %s and started run %d", t.ID, run.Run), err: err}
+	}
 }
 
 // editPrompt opens the prompt in your editor and reads it back.
@@ -398,6 +402,9 @@ func (a *App) editPrompt() tea.Cmd {
 		}
 	}
 	parts := strings.Fields(editor)
+	if len(parts) == 0 {
+		parts = []string{"vi"}
+	}
 	cmd := exec.Command(parts[0], append(parts[1:], file.Name())...)
 	return tea.ExecProcess(cmd, func(err error) tea.Msg {
 		data, _ := os.ReadFile(file.Name())
@@ -415,9 +422,11 @@ func (a *App) improvePrompt() tea.Cmd {
 	case fs.asking:
 		return nil
 	case fs.improved != "":
-		if fs.showingImproved {
+		if fs.showingImproved { // each side keeps the edits you made to it
+			fs.improved = fs.area.Value()
 			fs.area.SetValue(fs.original)
 		} else {
+			fs.original = fs.area.Value()
 			fs.area.SetValue(fs.improved)
 		}
 		fs.showingImproved = !fs.showingImproved
@@ -431,7 +440,7 @@ func (a *App) improvePrompt() tea.Cmd {
 	R, draft := a.live.R, fs.f.Vals["prompt"]
 	return func() tea.Msg {
 		out, err := R.Claude.Optimize(R.Cfg.OptimizerModel, draft)
-		return improvedMsg{out, err}
+		return improvedMsg{out, err, fs}
 	}
 }
 
@@ -451,6 +460,9 @@ func (a *App) formMsg(msg tea.Msg) {
 		fs.f.Set("prompt", fs.area.Value())
 		fs.improved, fs.showingImproved = "", false
 	case improvedMsg:
+		if m.form != fs {
+			return
+		}
 		fs.asking = false
 		if m.err != nil {
 			fs.err = "could not improve the prompt (your text is kept): " + m.err.Error()
@@ -579,9 +591,7 @@ func (a *App) formLines(cw, room int) (lines []string, focus int) {
 	f := fs.f
 	vw := cw - 1 - formLabelW - 1
 	pad := strings.Repeat(" ", 1+formLabelW+1)
-	section := func(name string) {
-		lines = append(lines, a.p.Muted("── "+name+" "+strings.Repeat("─", max(cw-len(name)-4, 0))))
-	}
+	section := func(name string) { lines = a.section(lines, name, cw) }
 	for _, fl := range f.Fields() {
 		if fl.ID == "project" {
 			section("How it runs")
@@ -725,14 +735,12 @@ func (a *App) formView(h int) string {
 	if !wide {
 		return left
 	}
-	return ui.Beside(left, a.p.Panel("Summary", a.summaryLines(sideW-4), sideW, h, false))
+	return ui.Beside(left, a.p.Panel("Summary", a.summaryLines(sideW-5), sideW-1, h, false))
 }
 
 // formFooter is the key line while the form is open.
 func (a *App) formFooter() []string {
-	k := func(key, label string) string {
-		return a.p.Fg(a.p.T.BorderFocus).Bold(true).Render(key) + " " + a.p.Muted(label)
-	}
+	k := a.keyHint
 	fs := a.fs
 	parts := []string{k("tab", "next field")}
 	switch fl, _ := fs.field(fs.cur); {
@@ -746,6 +754,9 @@ func (a *App) formFooter() []string {
 		parts = append(parts, k("ctrl+e", "editor"), k("ctrl+o", "improve"))
 	default:
 		parts = append(parts, k("enter", "next"))
+	}
+	if fs.cur == fs.ids()[0] { // the short way to Save and Cancel
+		parts = append(parts, k("shift+tab", "buttons"))
 	}
 	return append(parts, k("esc", "cancel"))
 }

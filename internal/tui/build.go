@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -110,7 +111,15 @@ func Build(tasks []task.Task, runsOf func(id string) []task.Run, agents []claude
 	for i, t := range tasks {
 		runs := runsOf(t.ID)
 		vt := Task{ID: t.ID, Title: t.Title, Project: t.Project, Model: orDefault(t.Model), Effort: orDefault(t.Effort),
-			Access: orDefault(t.Permission), Prompt: t.Prompt, Done: t.Status == "done", Scheduled: t.Schedule != "" || t.At != ""}
+			Access: orDefault(t.Permission), Prompt: t.Prompt, Done: t.Status == "done", Scheduled: t.Schedule != "" || t.At != "",
+			Status: t.Status, Repeat: t.Schedule != "", Lead: t.RepoOrder()}
+		for _, r := range runs {
+			if n := len(vt.Tweaks); r.Prompt != "" && (n == 0 || vt.Tweaks[n-1].Run != r.Run) { // one version per run, even with many repos
+				at, _ := time.Parse(time.RFC3339, r.At)
+				vt.Tweaks = append(vt.Tweaks, Prompt{Run: r.Run, How: r.Trigger, When: dayWord(at, now), Text: r.Prompt})
+			}
+		}
+		newest := map[string]int{} // session id → the run of its newest line; a continue reuses the id
 		for j := len(runs) - 1; j >= 0; j-- {
 			r := runs[j]
 			if r.SessionID == "" {
@@ -119,7 +128,7 @@ func Build(tasks []task.Task, runsOf func(id string) []task.Run, agents []claude
 			vt.Count++
 			at, _ := time.Parse(time.RFC3339, r.At)
 			sess := Sess{Run: r.Run, When: dayWord(at, now), Trigger: r.Trigger, Short: r.ShortID, ID: r.ShortID,
-				Session: r.SessionID, Age: ago(now.Sub(at)), Started: at, State: ui.Stopped, Why: "chat only"}
+				Session: r.SessionID, Age: ago(now.Sub(at)), Started: at, State: ui.Stopped, Why: "chat only", Repo: r.Repo, Name: r.Name, Dir: r.Dir}
 			if a, ok := byID[r.SessionID]; ok {
 				sess.State, sess.Why = sessionState(a), ""
 				if sess.State == ui.Needs {
@@ -128,18 +137,51 @@ func Build(tasks []task.Task, runsOf func(id string) []task.Run, agents []claude
 			} else {
 				sess.ID = ""
 			}
+			if later, ok := newest[r.SessionID]; ok {
+				sess.State, sess.Why, sess.ID, sess.Continued = ui.Stopped, fmt.Sprintf("continued in run %d", later), "", true
+			} else {
+				newest[r.SessionID] = r.Run
+			}
 			vt.Sessions = append(vt.Sessions, sess)
 		}
+		if n := len(runs); n > 0 && runs[n-1].Skipped != "" {
+			at, _ := time.Parse(time.RFC3339, runs[n-1].At)
+			vt.Skipped = dayWord(at, now) + " · " + runs[n-1].Skipped
+		}
+		if vt.Schedule = t.Schedule; t.Schedule != "" && !t.Enabled {
+			vt.Schedule += " (off)"
+		}
 		if t.Enabled && t.Schedule != "" {
-			vt.Schedule = t.Schedule
 			tick := now
 			for n := 0; n < 8; n++ {
 				next, err := gronx.NextTickAfter(t.Schedule, tick, false)
 				if err != nil {
 					break
 				}
+				if n == 0 {
+					vt.NextAt = next
+				}
 				ups = append(ups, upcoming{i, next})
 				tick = next
+			}
+		}
+		if at, err := time.ParseInLocation("2006-01-02T15:04", t.At, now.Location()); err == nil {
+			// A one-time task: planned while its time is ahead; after that it ran, or it was missed.
+			vt.Schedule, vt.Scheduled = "once, "+at.Format("Jan 2 15:04"), t.Schedule != ""
+			ran := slices.ContainsFunc(vt.Sessions, func(s Sess) bool { return !s.Started.Before(at) })
+			switch {
+			case !t.Enabled:
+				vt.Schedule += " (off)"
+			case at.After(now):
+				vt.Scheduled = true
+				ups = append(ups, upcoming{i, at})
+				if vt.NextAt.IsZero() || at.Before(vt.NextAt) {
+					vt.NextAt = at
+				}
+			case ran:
+				vt.Schedule += " · ran"
+			default:
+				vt.Schedule += " · missed"
 			}
 		}
 		snap.Tasks = append(snap.Tasks, vt)
@@ -164,7 +206,7 @@ func Build(tasks []task.Task, runsOf func(id string) []task.Run, agents []claude
 				snap.Rows = append(snap.Rows, Row{"NEEDS YOU", i, j, info, ""})
 			case s.State == ui.Working:
 				snap.Rows = append(snap.Rows, Row{"RUNNING", i, j, info, ""})
-			case now.Sub(s.Started) < 24*time.Hour && s.Why != "chat only":
+			case now.Sub(s.Started) < 24*time.Hour && s.Why != "chat only" && !s.Continued:
 				snap.Rows = append(snap.Rows, Row{"RECENT", i, j, info, ""})
 			}
 		}

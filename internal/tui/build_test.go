@@ -62,7 +62,7 @@ func TestLiveRenders(t *testing.T) {
 	agents := []claudecli.Session{{ID: "s1", SessionID: "s1", State: "blocked"}, {ID: "h", SessionID: "h2", Name: "hand", Kind: "interactive", Status: "idle", StartedAt: now.UnixMilli()}}
 	snap := Build(tasks, func(string) []task.Run { return runs }, agents, now)
 	for _, sz := range sizes {
-		for _, keys := range [][]string{nil, {"w"}, {"2"}, {"2", "tab"}, {"x"}, {"j", "j"}} {
+		for _, keys := range [][]string{nil, {"w"}, {"3"}, {"3", "tab"}, {"2"}, {"x"}, {"j", "j"}} {
 			a := NewLive(Live{})
 			a.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
 			a.Update(loadedMsg{snap: snap})
@@ -72,7 +72,7 @@ func TestLiveRenders(t *testing.T) {
 		e := NewLive(Live{})
 		e.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
 		e.Update(loadedMsg{})
-		press(e, "2", "w", "x", "enter")
+		press(e, "3", "w", "x", "enter")
 		e.render()
 	}
 }
@@ -120,12 +120,60 @@ func TestCalendarAndVaultViews(t *testing.T) {
 				snap.Warn = []string{"3 active tracks. Your rule is at most 2."}
 			}
 			a.Update(loadedMsg{snap: snap, daemon: true})
-			for _, tab := range []string{"3", "4"} {
+			for _, tab := range []string{"2", "4", "5"} {
 				press(a, tab, "j", "j", "v", "j", "enter", "v")
 				if lines := strings.Split(a.render(), "\n"); len(lines) != sz[1] {
 					t.Errorf("tab %s %dx%d: %d lines", tab, sz[0], sz[1], len(lines))
 				}
 			}
 		}
+	}
+}
+
+// Build reads the status, keeps repeating tasks apart, and lists tweak prompts as versions v2, v3 in run order.
+func TestBuildPromptVersions(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	at := now.Add(-time.Hour).Format(time.RFC3339)
+	tasks := []task.Task{{ID: "T1", Title: "Fix", Prompt: "fix it", Status: "review"}, {ID: "T2", Title: "Brief", Schedule: "30 7 * * *"}}
+	runs := []task.Run{{Run: 1, At: at, SessionID: "a"}, {Run: 2, At: at, SessionID: "b", Trigger: "continue", Prompt: "add a test"},
+		{Run: 3, At: at, SessionID: "c", Trigger: "fork", Prompt: "try plan B"}}
+	snap := Build(tasks, func(id string) []task.Run {
+		if id == "T1" {
+			return runs
+		}
+		return nil
+	}, nil, now)
+	tk := snap.Tasks[0]
+	v := versions(tk)
+	if len(v) != 3 || v[0].Text != "fix it" || v[1].How != "continue" || v[2].Text != "try plan B" || v[2].Run != 3 {
+		t.Errorf("versions = %+v", v)
+	}
+	if version(tk, 1) != 1 || version(tk, 2) != 2 || version(tk, 3) != 3 {
+		t.Error("each run must map to the prompt it got")
+	}
+	if column(tk) != colReview || taskState(tk) != ui.Review || column(snap.Tasks[1]) != -1 {
+		t.Errorf("T1 column=%d state=%v; T2 column=%d", column(tk), taskState(tk), column(snap.Tasks[1]))
+	}
+}
+
+// A continue reuses the session id: the newest line has the state, the older line says "continued in run 2".
+func TestBuildContinuedSession(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	at := now.Add(-time.Hour).Format(time.RFC3339)
+	tasks := []task.Task{{ID: "T1", Title: "Login", Project: "p", Repos: []string{"be", "fe"}, Lead: "fe"}}
+	runs := []task.Run{{Run: 1, At: at, SessionID: "be-1", Repo: "be"}, {Run: 1, At: at, SessionID: "fe-1", Repo: "fe"},
+		{Run: 2, At: at, SessionID: "be-1", Repo: "be", Trigger: "continue", Prompt: "fix"}}
+	agents := []claudecli.Session{{ID: "be", SessionID: "be-1", State: "working", Kind: "background"}}
+	snap := Build(tasks, func(string) []task.Run { return runs }, agents, now)
+	tk := snap.Tasks[0]
+	s := tk.Sessions
+	if s[0].Run != 2 || s[0].State != ui.Working || s[0].Continued || !s[2].Continued || s[2].Why != "continued in run 2" || s[2].State == ui.Working {
+		t.Errorf("sessions = %+v", s)
+	}
+	if n := liveCount(tk); n != 1 || len(snap.Rows) != 1 {
+		t.Errorf("one live session: liveCount=%d rows=%d", n, len(snap.Rows))
+	}
+	if runCount(tk) != 2 || len(versions(tk)) != 2 || strings.Join(tk.Lead, ",") != "fe,be" {
+		t.Errorf("runs=%d versions=%d lead=%v", runCount(tk), len(versions(tk)), tk.Lead)
 	}
 }

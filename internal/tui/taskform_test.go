@@ -108,7 +108,7 @@ func TestFormChoicesShowAndHideFields(t *testing.T) {
 
 func TestCalendarNewTaskIsPrefilledWithTheDay(t *testing.T) {
 	a, _ := formApp(t)
-	press(a, "3", "l", "l", "n")
+	press(a, "4", "l", "l", "n")
 	if a.mode != mForm {
 		t.Fatal("n on the calendar opens the form")
 	}
