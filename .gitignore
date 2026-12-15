@@ -3,3 +3,8 @@
 /examples/config/go/
 /examples/data/orch/daemon.lock
 /examples/data/orch/tasks/*.runs.jsonl
+# State that other tools write while they run with the example XDG folders
+/examples/config/mimeapps.list
+/examples/config/ponytail/
+/examples/data/applications/
+/examples/data/chrome-devtools-mcp/
