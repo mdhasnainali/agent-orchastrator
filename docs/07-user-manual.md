@@ -8,12 +8,16 @@ This manual covers what works today: milestone M1 (commands) and M0b (the look p
 
 ## 1. Install
 
-You need Go and the `claude` program. Run these in the project folder:
+You need the `claude` program. Install the newest release with one line:
 
 ```
-go build -o ~/.local/bin/orch ./cmd/orch
+curl -fsSL https://raw.githubusercontent.com/mdhasnainali/agent-orchastrator/main/install.sh | sh
 orch doctor
 ```
+
+Or build from source with Go, in the project folder: `go build -o ~/.local/bin/orch ./cmd/orch`.
+
+`orch update` installs the newest release. `orch update --check` only says if one exists. Once a day, `orch` prints a line when a new release is out. `ORCH_NO_UPDATE_CHECK=1` turns that off. Details: README, sections Install and Update.
 
 `orch doctor` checks your setup. It prints `ok`, `warn` or `FAIL` for each item. Fix every `FAIL` first.
 

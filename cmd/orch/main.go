@@ -16,8 +16,16 @@ import (
 )
 
 func main() {
-	if err := root().Execute(); err != nil {
+	notice := make(chan string, 1)
+	go func() { notice <- updateNotice() }() // runs while the command runs
+	err := root().Execute()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
+	}
+	if msg := <-notice; msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+	}
+	if err != nil {
 		os.Exit(1)
 	}
 }
@@ -53,7 +61,7 @@ func runArg(args []string) (int, error) {
 }
 
 func root() *cobra.Command {
-	cmd := &cobra.Command{Use: "orch", Short: "Task manager for Claude Code background sessions", SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs,
+	cmd := &cobra.Command{Use: "orch", Short: "Task manager for Claude Code background sessions", Version: version, SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error { return openTUI(nil, false) }}
 	taskCmd := &cobra.Command{Use: "task", Short: "Create, edit and list tasks"}
 	taskCmd.AddCommand(
@@ -76,6 +84,7 @@ func root() *cobra.Command {
 		daemonCmd(),
 		vaultCmd(),
 		templateCmd(),
+		updateCmd(),
 		&cobra.Command{Use: "doctor", Short: "Check the setup", Args: cobra.NoArgs, RunE: doctor},
 	)
 	return cmd
