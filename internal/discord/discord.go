@@ -34,7 +34,7 @@ var ErrNotFound = errors.New("discord: not found")
 type Bot struct {
 	Token string
 	API   string
-	State string // JSON file: task id -> its thread
+	State string // JSON file: the thread of each task, and the last message read per channel
 	HTTP  *http.Client
 	Log   func(format string, args ...any)
 	queue chan post
@@ -51,6 +51,21 @@ type post struct {
 type thread struct {
 	Channel string `json:"channel"`
 	Thread  string `json:"thread"`
+}
+
+type state struct {
+	Threads map[string]thread `json:"threads"` // task id -> its thread
+	Cursors map[string]string `json:"cursors"` // channel or thread id -> the newest message id already read
+}
+
+// Message is one Discord message, as far as orch needs it.
+type Message struct {
+	ID      string `json:"id"`
+	Content string `json:"content"`
+	Author  struct {
+		ID  string `json:"id"`
+		Bot bool   `json:"bot"`
+	} `json:"author"`
 }
 
 // Open reads the token. It returns nil, nil when Discord is not set up.
@@ -106,7 +121,10 @@ func (b *Bot) Deliver(channel string, t task.Task, text string) error {
 		if err != nil {
 			return err
 		}
-		_, err = b.Send(id, text)
+		msg, err := b.Send(id, text)
+		if err == nil {
+			b.startCursor(id, msg) // a reply that comes before the first poll is still read
+		}
 		if !errors.Is(err, ErrNotFound) {
 			return err
 		}
@@ -131,8 +149,8 @@ func (b *Bot) Send(channel, text string) (string, error) {
 func (b *Bot) threadOf(channel string, t task.Task) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	threads := b.load()
-	if th, ok := threads[t.ID]; ok && th.Channel == channel {
+	st := b.load()
+	if th, ok := st.Threads[t.ID]; ok && th.Channel == channel {
 		return th.Thread, nil
 	}
 	name := []rune(t.ID + " · " + t.Title)
@@ -146,28 +164,89 @@ func (b *Bot) threadOf(channel string, t task.Task) (string, error) {
 		map[string]any{"name": string(name), "type": publicType, "auto_archive_duration": archiveMin}, &out); err != nil {
 		return "", fmt.Errorf("make thread in channel %s: %w", channel, err)
 	}
-	threads[t.ID] = thread{channel, out.ID}
-	return out.ID, b.save(threads)
+	st.Threads[t.ID] = thread{channel, out.ID}
+	return out.ID, b.save(st)
 }
 
 func (b *Bot) forget(id string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	threads := b.load()
-	delete(threads, id)
-	b.save(threads)
+	st := b.load()
+	delete(st.Threads, id)
+	b.save(st)
 }
 
-func (b *Bot) load() map[string]thread {
-	threads := map[string]thread{}
-	if data, err := os.ReadFile(b.State); err == nil {
-		json.Unmarshal(data, &threads)
+// Threads maps task id to thread id.
+func (b *Bot) Threads() map[string]string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := map[string]string{}
+	for id, th := range b.load().Threads {
+		out[id] = th.Thread
 	}
-	return threads
+	return out
 }
 
-func (b *Bot) save(threads map[string]thread) error {
-	data, err := json.MarshalIndent(threads, "", "  ")
+// Poll returns the messages that came after the last call, oldest first. The first call on a channel only
+// marks where reading starts, so old messages are never acted on.
+func (b *Bot) Poll(channel string) ([]Message, error) {
+	b.mu.Lock()
+	after, ok := b.load().Cursors[channel]
+	b.mu.Unlock()
+	query := "?limit=100&after=" + after
+	if !ok {
+		query = "?limit=1"
+	}
+	var msgs []Message
+	if err := b.call("GET", "/channels/"+channel+"/messages"+query, nil, &msgs); err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 { // Discord gives newest first
+		msgs[i], msgs[j] = msgs[j], msgs[i]
+	}
+	newest := after
+	if len(msgs) > 0 {
+		newest = msgs[len(msgs)-1].ID
+	} else if !ok {
+		newest = "0"
+	}
+	b.mu.Lock()
+	st := b.load()
+	st.Cursors[channel] = newest
+	err := b.save(st)
+	b.mu.Unlock()
+	if !ok {
+		return nil, err
+	}
+	return msgs, err
+}
+
+func (b *Bot) startCursor(channel, msg string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	st := b.load()
+	if _, ok := st.Cursors[channel]; !ok && msg != "" {
+		st.Cursors[channel] = msg
+		b.save(st)
+	}
+}
+
+func (b *Bot) load() state {
+	st := state{}
+	if data, err := os.ReadFile(b.State); err == nil {
+		json.Unmarshal(data, &st)
+	}
+	if st.Threads == nil {
+		st.Threads = map[string]thread{}
+	}
+	if st.Cursors == nil {
+		st.Cursors = map[string]string{}
+	}
+	return st
+}
+
+func (b *Bot) save(st state) error {
+	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -183,9 +262,12 @@ func (b *Bot) save(threads map[string]thread) error {
 
 // call sends one request. On 429 it waits as long as Discord says (at most 30 s) and tries again, up to 3 times.
 func (b *Bot) call(method, path string, body, out any) error {
-	data, err := json.Marshal(body)
-	if err != nil {
-		return err
+	var data []byte
+	if body != nil {
+		var err error
+		if data, err = json.Marshal(body); err != nil {
+			return err
+		}
 	}
 	for try := 0; ; try++ {
 		req, err := http.NewRequest(method, b.API+path, bytes.NewReader(data))

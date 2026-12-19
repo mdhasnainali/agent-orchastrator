@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"orch/internal/chat"
 	"orch/internal/config"
 	"orch/internal/discord"
 	"orch/internal/sched"
@@ -51,7 +52,9 @@ func runDaemon(*cobra.Command, []string) error {
 		bot.Log = d.Log
 		bot.Start(ctx)
 		d.Discord = bot
-		fmt.Fprintln(os.Stderr, "Discord is on. Task news goes to each task's thread.")
+		listener := &chat.Chat{Bot: bot, Load: config.Load, Log: d.Log}
+		go listener.Loop(ctx)
+		fmt.Fprintln(os.Stderr, "Discord is on. Task news goes to each task's thread, and your messages are read every 5 seconds.")
 	}
 	d.Loop(ctx)
 	return nil
