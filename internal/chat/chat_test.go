@@ -175,6 +175,11 @@ func TestThreadReply(t *testing.T) {
 	if got := fake.last("th-new"); !strings.HasPrefix(got, "Sent to the session") {
 		t.Errorf("answer: %q", got)
 	}
+	fake.say("th-new", "me", "!status")
+	c.Tick()
+	if got := fake.last("th-new"); !strings.Contains(got, "run 2 ·") || strings.Contains(got, "run 1 ·") {
+		t.Errorf("a continued session must show once, under its newest run:\n%s", got)
+	}
 	fake.say("th-new", "me", "!stop")
 	c.Tick()
 	if got := fake.last("th-new"); got != "Stopped T1 run 2." {

@@ -204,3 +204,18 @@ func TestPostsToDiscord(t *testing.T) {
 		t.Fatalf("sent:\n%s\nwant:\n%s", strings.Join(sent, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// A session that a reply continued is reported under its newest run number.
+func TestContinuedSessionUsesNewestRun(t *testing.T) {
+	e := setup(t, `[{"id":"a","sessionId":"s1","state":"working"}]`, 5)
+	tk := e.add(t, task.Task{Title: "Quiz"})
+	at := time.Now().Add(-time.Minute).Format(time.RFC3339)
+	e.d.R.Store.AppendRun(tk.ID, task.Run{At: at, Run: 1, Trigger: "manual", SessionID: "s1", ShortID: "a"})
+	e.d.R.Store.AppendRun(tk.ID, task.Run{At: at, Run: 2, Trigger: "continue", SessionID: "s1", ShortID: "a"})
+	e.d.Tick()
+	os.WriteFile(filepath.Join(e.dir, "agents.json"), []byte(`[{"id":"a","sessionId":"s1","state":"done"}]`), 0o644)
+	e.d.Tick()
+	if len(e.notices) != 1 || !strings.Contains(e.notices[0], "Quiz run 2 is ready") {
+		t.Fatalf("notices = %v", e.notices)
+	}
+}

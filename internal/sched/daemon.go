@@ -215,8 +215,12 @@ func (d *Daemon) skip(t task.Task, why string) {
 func (d *Daemon) notifyChanges(tasks []task.Task, state map[string]string) {
 	for _, t := range tasks {
 		runs, _ := d.R.Store.ReadRuns(t.ID)
-		for _, r := range runs {
-			if r.SessionID == "" {
+		newest := map[string]int{} // session id -> its last run line; a continued session has several
+		for i, r := range runs {
+			newest[r.SessionID] = i
+		}
+		for i, r := range runs {
+			if r.SessionID == "" || newest[r.SessionID] != i {
 				continue
 			}
 			now, old := state[r.SessionID], d.prev[r.SessionID]

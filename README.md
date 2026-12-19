@@ -259,6 +259,16 @@ rm ~/.local/bin/orch
 
 Your tasks and settings stay in `~/.config/orch` and `~/.local/share/orch`. Delete those folders too if you want them gone. Your chats stay in Claude Code.
 
+## Build and install from your own copy
+
+To use your local changes without a release:
+
+```sh
+scripts/install-local.sh
+```
+
+It runs `go vet` and the tests, builds `orch` with a version like `v0.1.0-3-g7222400-dirty`, puts it in `~/.local/bin/orch`, and restarts the scheduler service if it runs. Run it again after every change. Until a newer release exists, `orch update` leaves this build alone.
+
 ## Release a new version
 
 For maintainers. Push a tag that starts with `v`:

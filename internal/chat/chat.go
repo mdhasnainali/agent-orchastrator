@@ -249,7 +249,7 @@ func status(r runner.Runner, t task.Task) string {
 		on := map[bool]string{true: "", false: " (off)"}[t.Enabled]
 		lines = append(lines, "Schedule: "+t.Schedule+on)
 	}
-	rows, _ := r.Sessions(t)
+	rows := newest(r, t)
 	if len(rows) == 0 {
 		return strings.Join(append(lines, "No runs yet."), "\n")
 	}
@@ -304,8 +304,7 @@ func running(r runner.Runner, project string) string {
 		if project != "" && t.Project != project {
 			continue
 		}
-		rows, _ := r.Sessions(t)
-		for _, x := range rows {
+		for _, x := range newest(r, t) {
 			if x.State == "working" || x.State == "blocked" {
 				word := map[string]string{"working": "working", "blocked": "needs you"}[x.State]
 				lines = append(lines, fmt.Sprintf("%s run %d · %s · %s", t.ID, x.Run.Run, word, t.Title))
@@ -316,6 +315,20 @@ func running(r runner.Runner, project string) string {
 		return "Nothing is running."
 	}
 	return strings.Join(lines, "\n")
+}
+
+// newest is the task's sessions, each one only under its newest run: a reply continues a session as a new run.
+func newest(r runner.Runner, t task.Task) []runner.SessionRow {
+	rows, _ := r.Sessions(t)
+	seen := map[string]bool{}
+	var out []runner.SessionRow
+	for i := len(rows) - 1; i >= 0; i-- {
+		if id := rows[i].SessionID; id == "" || !seen[id] {
+			seen[id] = id != ""
+			out = append([]runner.SessionRow{rows[i]}, out...)
+		}
+	}
+	return out
 }
 
 // recent is true when the task ran in the last threadDays days.

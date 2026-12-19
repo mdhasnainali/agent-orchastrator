@@ -81,7 +81,11 @@ func Open(cfg config.Discord) (*Bot, error) {
 	if token == "" {
 		return nil, fmt.Errorf("discord token: %s is empty", cfg.TokenFile)
 	}
-	return &Bot{Token: token, API: API, State: filepath.Join(config.DataDir(), "discord.json"),
+	api := API
+	if v := os.Getenv("ORCH_DISCORD_API"); v != "" { // a fake server, for end-to-end tests
+		api = v
+	}
+	return &Bot{Token: token, API: api, State: filepath.Join(config.DataDir(), "discord.json"),
 		HTTP: &http.Client{Timeout: 15 * time.Second}, Log: func(string, ...any) {}}, nil
 }
 
