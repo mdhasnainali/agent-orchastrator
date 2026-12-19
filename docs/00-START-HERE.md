@@ -45,7 +45,8 @@ Working name: `orch`. Status: final draft, waiting for your approval. Written 20
 |---|---|
 | `01-architecture.md` | How it works, what is stored, the subscription rules, the flows |
 | `02-tech-stack.md` | Why Go, the library list with versions |
-| `03-workflows.md` | Your daily coding, personal task and learning workflows |
+| `03-workflows.md` | Your daily coding, personal task and learning workflows (vault and Learn parts are replaced by `08-goals-and-discord.md`) |
+| `08-goals-and-discord.md` | Book goals with quizzes, and the Discord bot plan |
 | `04-implementation-plan.md` | **The spec**: file formats, commands, screens, keys, milestones |
 | `05-tui-design.md` | Theme, symbols, layout, keys, feedback, screen drawings |
 | `06-platforms.md` | macOS and Linux differences, services, terminals |

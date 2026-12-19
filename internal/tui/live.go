@@ -8,13 +8,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"orch/internal/goal"
 	"orch/internal/notify"
 	"orch/internal/runner"
 	"orch/internal/sched"
 	"orch/internal/task"
 	"orch/internal/transcript"
 	"orch/internal/tui/ui"
-	"orch/internal/vault"
 )
 
 // Live connects the screens to real tasks and sessions.
@@ -71,19 +71,14 @@ func (a *App) pollTick() tea.Cmd {
 	return tea.Tick(a.pollEvery(), func(time.Time) tea.Msg { return pollMsg{} })
 }
 
-// load reads tasks, sessions and the vault in the background. One load runs at a time; the vault is
-// scanned at most every 30 seconds, except on the tabs that show it.
+// load reads tasks and sessions in the background. One load runs at a time.
 func (a *App) load() tea.Cmd {
 	if a.loading && time.Since(a.lastLoad) < 40*time.Second { // longer than a claude call can take
 		a.reload = true
 		return nil
 	}
 	a.loading, a.lastLoad = true, time.Now()
-	scan := a.tab == tabCalendar || a.tab == tabLearn || time.Since(a.vaultAt) >= 30*time.Second
-	if scan {
-		a.vaultAt = a.lastLoad
-	}
-	l, prev := a.live, a.snap
+	l := a.live
 	return func() tea.Msg {
 		tasks, bad, err := l.R.Store.List()
 		if err != nil {
@@ -92,17 +87,6 @@ func (a *App) load() tea.Cmd {
 		agents, err := l.R.Claude.Agents()
 		snap := Build(tasks, func(id string) []task.Run { r, _ := l.R.Store.ReadRuns(id); return r }, agents, time.Now())
 		snap.Bad = bad
-		now := time.Now()
-		var items []vault.Item
-		if root := l.R.Cfg.Vault.Path; root != "" { // read only the vault folder you set in config.yaml
-			snap.VaultOn = true
-			items, snap.Tracks, snap.Warn = prev.Items, prev.Tracks, prev.Warn
-			if scan {
-				items = vault.Open(vault.Items(root, now))
-				snap.Tracks, snap.Warn = vault.Tracks(root), vault.Warnings(root, now)
-			}
-		}
-		snap.Items = items
 		return loadedMsg{snap: snap, err: err, daemon: sched.Running()}
 	}
 }
@@ -241,7 +225,8 @@ func (a *App) notifyChanges(s Snapshot) {
 			}
 			word := map[ui.State]string{ui.Needs: "needs you", ui.Ready: "is ready", ui.Failed: "failed"}[x.State]
 			if word != "" {
-				notify.Send("orch · "+t.ID, fmt.Sprintf("%s run %d %s", t.Title, x.Run, word))
+				run := task.Run{Run: x.Run, Dir: x.Dir, At: x.Started.Format(time.RFC3339)}
+				notify.Send("orch · "+t.ID, goal.Body(s.Src[i], run, word))
 			}
 		}
 	}

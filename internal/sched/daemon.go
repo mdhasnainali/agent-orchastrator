@@ -11,6 +11,7 @@ import (
 
 	"orch/internal/claudecli"
 	"orch/internal/config"
+	"orch/internal/goal"
 	"orch/internal/notify"
 	"orch/internal/runner"
 	"orch/internal/task"
@@ -196,7 +197,7 @@ func (d *Daemon) notifyChanges(tasks []task.Task, state map[string]string) {
 				continue
 			}
 			if word := map[string]string{"blocked": "needs you", "done": "is ready", "failed": "failed"}[now]; word != "" {
-				d.Notify("orch · "+t.ID, fmt.Sprintf("%s run %d %s", t.Title, r.Run, word))
+				d.Notify("orch · "+t.ID, goal.Body(t, r, word))
 			}
 		}
 	}

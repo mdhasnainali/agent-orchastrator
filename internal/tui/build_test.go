@@ -10,7 +10,6 @@ import (
 	"orch/internal/runner"
 	"orch/internal/task"
 	"orch/internal/tui/ui"
-	"orch/internal/vault"
 )
 
 func TestBuild(t *testing.T) {
@@ -79,52 +78,29 @@ func TestLiveRenders(t *testing.T) {
 
 func runnerWithStore(s task.Store) runner.Runner { return runner.Runner{Store: s} }
 
-func TestCalendarAndVaultViews(t *testing.T) {
+func TestCalendarViews(t *testing.T) {
 	from := time.Date(2026, 12, 14, 0, 0, 0, 0, time.Local) // a Monday
 	tasks := []task.Task{
 		{ID: "T1", Title: "Brief", Enabled: true, Schedule: "30 7 * * 1-5"},
 		{ID: "T2", Title: "Off", Enabled: false, Schedule: "0 8 * * *"},
 		{ID: "T3", Title: "Once", Enabled: true, At: "2026-12-16T09:00"},
 	}
-	items := []vault.Item{{Text: "call the bank", Due: from.AddDate(0, 0, 2)}, {Text: "far away", Due: from.AddDate(0, 0, 30)}}
-	count := func(es []CalEntry) (runs, vaultItems int) {
-		for _, e := range es {
-			if e.Kind == CalVault {
-				vaultItems++
-			} else {
-				runs++
-			}
-		}
-		return
-	}
-	if runs, v := count(Calendar(tasks, items, from, 7, from)); runs != 5+1 || v != 1 {
-		t.Fatalf("runs=%d vault=%d", runs, v)
+	if n := len(Calendar(tasks, from, 7, from)); n != 5+1 {
+		t.Fatalf("runs=%d", n)
 	}
 	// On Wednesday noon the runs up to Wednesday morning are in the past, the one-off run too.
 	wed := from.AddDate(0, 0, 2).Add(12 * time.Hour)
-	late := append(items, vault.Item{Text: "overdue", Due: from})
-	cal := Calendar(tasks, late, from, 7, wed)
-	if runs, v := count(cal); runs != 2 || v != 2 {
-		t.Fatalf("after noon: runs=%d vault=%d (%+v)", runs, v, cal)
-	}
-	if !cal[0].Overdue || cal[0].Text != "overdue" {
-		t.Errorf("first entry should be the overdue vault task: %+v", cal[0])
+	if cal := Calendar(tasks, from, 7, wed); len(cal) != 2 {
+		t.Fatalf("after noon: runs=%d (%+v)", len(cal), cal)
 	}
 	for _, sz := range sizes {
-		for _, on := range []bool{false, true} {
-			a := NewLive(Live{})
-			a.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
-			snap := Snapshot{Items: items, VaultOn: on}
-			if on {
-				snap.Tracks = []vault.Track{{Name: "Learn Go", State: "active", Next: "Warm-up quiz"}, {Name: "Learn Rust", State: "parked"}}
-				snap.Warn = []string{"3 active tracks. Your rule is at most 2."}
-			}
-			a.Update(loadedMsg{snap: snap, daemon: true})
-			for _, tab := range []string{"2", "4", "5"} {
-				press(a, tab, "j", "j", "v", "j", "enter", "v")
-				if lines := strings.Split(a.render(), "\n"); len(lines) != sz[1] {
-					t.Errorf("tab %s %dx%d: %d lines", tab, sz[0], sz[1], len(lines))
-				}
+		a := NewLive(Live{})
+		a.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		a.Update(loadedMsg{snap: Snapshot{}, daemon: true})
+		for _, tab := range []string{"2", "4"} {
+			press(a, tab, "j", "j", "v", "j", "enter", "v")
+			if lines := strings.Split(a.render(), "\n"); len(lines) != sz[1] {
+				t.Errorf("tab %s %dx%d: %d lines", tab, sz[0], sz[1], len(lines))
 			}
 		}
 	}

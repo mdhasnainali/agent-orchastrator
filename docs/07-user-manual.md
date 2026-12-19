@@ -55,7 +55,7 @@ Other settings you may change (all are optional):
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `tasks_dir` | `~/.local/share/orch/tasks` | Where task files live. It can be a folder in your Obsidian vault. |
+| `tasks_dir` | `~/.local/share/orch/tasks` | Where task files live. |
 | `max_live_sessions` | 3 | `orch run` refuses to start when this many sessions are working or blocked. |
 | `models` | `fable`, `opus`, `sonnet`, `haiku`, `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` | Models in the form. An alias (`opus`) always means the newest model of that family. A full name (`claude-opus-4-8`) is one fixed version. Add older versions here as full names. "Other…" is always there. |
 | `allow_bypass_permissions` | false | Shows `bypassPermissions` in the form. |
@@ -164,7 +164,7 @@ Keys:
 
 | Key | Action |
 |---|---|
-| `1` to `5`, `[` `]` | Switch tab: Home, Projects, Tasks, Calendar, Learn |
+| `1` to `4`, `[` `]` | Switch tab: Home, Projects, Tasks, Calendar |
 | `↑ ↓` or `j k` | Move |
 | `w` | Watch: full-screen live output. `f` follow, `esc` back |
 | `x` | Stop a session. A popup asks first. The default is No |
@@ -312,26 +312,14 @@ Tasks with no project are not on this tab. Find them on the Tasks tab.
 
 The scheduler (`orch daemon`) reads `config.yaml` once, when it starts. After you add a project, restart it before a scheduled task uses that project.
 
-## 9e. Calendar, Learn and the vault (optional)
-
-Set `vault.path` in `config.yaml` to turn this on. Without it, nothing reads any vault.
-
-```yaml
-vault:
-  path: ~/path/to/your/vault
-  write: false      # writes are off until you set true
-```
+## 9e. Calendar and book goals
 
 - **Calendar** tab: two views. Press `v` to switch.
-  - **Month.** A grid of the month. Each day is a tile. The more items a day has, the stronger the tile color. Under the number you see the counts: `◆` planned runs, `○` vault tasks (red when overdue), `✓` runs that finished, `✗` runs that failed. On a tall window each tile also lists its first items. The selected day is framed, and its full list is in the Day panel (wide window) or under the grid (narrow window).
+  - **Month.** A grid of the month. Each day is a tile. The more items a day has, the stronger the tile color. Under the number you see the counts: `◆` planned runs, `✓` runs that finished, `✗` runs that failed. On a tall window each tile also lists its first items. The selected day is framed, and its full list is in the Day panel (wide window) or under the grid (narrow window).
   - **List.** Days in order, each with its items, time and "in 11h". `enter` on an item opens its task.
   - Keys: `←` `↑` `↓` `→` move by day or week, `,` and `.` (or `pgup` `pgdn`) change month, `t` goes to today, `enter` in the month view (or `o` in both views) opens the Tasks tab with only the tasks that run on the selected day (`esc` goes back to the calendar), `v` switches to the list, and `n` starts a new task for the selected day.
-  - Planned runs come from your cron lines. Finished runs come from your sessions. Dated tasks come from the vault, if you turned it on.
-- **Learn** tab: notes in `00 Home/08 Life Planning/Tracks/` with a `track:` and a `next:` field. `enter` starts a session in the vault folder. The first prompt is the `next` text. The task file is saved in orch's own folder, not in the vault.
-- `orch vault ls` lists open task lines and shows soft warnings (more than 3 items today, more than 2 active tracks).
-- `orch vault add "text" --due 2026-12-20` adds one line under `## 🎯 Plan` in today's note. `orch vault done 3` ticks line 3 of `orch vault ls`. Both need `vault.write: true` and change one line only.
-
-The folder names above come from the plan in `03-workflows.md`. Change them in `internal/vault/vault.go` if yours differ.
+  - Planned runs come from your cron lines. Finished runs come from your sessions.
+- **Book goals.** `orch goal new <folder> --pdf <book.pdf> --every 1 --at 08:00` makes a folder and a task that teaches you the book one part at a time. Each part ends with a quiz, and the next part opens only after you pass. Everything is saved as Markdown in the folder. See `08-goals-and-discord.md`.
 
 ## 9f. Try it with demo tasks
 

@@ -48,7 +48,6 @@ var All = []Action{
 	a("tab2", "Go to Projects", "Projects", "2"),
 	a("tab3", "Go to Tasks", "Tasks", "3"),
 	a("tab4", "Go to Calendar", "Calendar", "4"),
-	a("tab5", "Go to Learn", "Learn", "5"),
 	a("prev", "Previous tab", "prev tab", "["),
 	a("next", "Next tab", "next tab", "]"),
 	ah("cal-move", "Calendar: move between days", "←↑↓→", "move", "left", "right", "up", "down", "h", "j", "k", "l"),

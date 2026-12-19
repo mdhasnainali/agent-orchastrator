@@ -12,7 +12,6 @@ import (
 	"orch/internal/claudecli"
 	"orch/internal/task"
 	"orch/internal/tui/ui"
-	"orch/internal/vault"
 )
 
 // Snapshot is everything the screens need, built from real data.
@@ -22,11 +21,6 @@ type Snapshot struct {
 	Rows  []Row
 	Next  string // "T20 Morning brief in 14h", for the footer
 	Bad   []task.Broken
-
-	VaultOn bool
-	Items   []vault.Item // open dated vault tasks, for the calendar
-	Tracks  []vault.Track
-	Warn    []string
 }
 
 // sessionState maps Claude's state words to our states.
@@ -225,9 +219,9 @@ func badgeWord(s ui.State) string {
 	return map[ui.State]string{ui.Needs: "waiting", ui.Working: "working", ui.Ready: "ready", ui.Failed: "failed", ui.Stopped: "stopped"}[s]
 }
 
-// Calendar lists planned runs and dated vault tasks from `from` for `days` days. Planned runs
+// Calendar lists planned runs from `from` for `days` days. Planned runs
 // before `now` are left out: what really ran shows from the sessions instead.
-func Calendar(tasks []task.Task, items []vault.Item, from time.Time, days int, now time.Time) []CalEntry {
+func Calendar(tasks []task.Task, from time.Time, days int, now time.Time) []CalEntry {
 	to := from.AddDate(0, 0, days)
 	var out []CalEntry
 	for _, t := range tasks {
@@ -254,12 +248,6 @@ func Calendar(tasks []task.Task, items []vault.Item, from time.Time, days int, n
 			}
 			out = append(out, CalEntry{At: next, Text: name, Kind: CalRun, Task: t.ID})
 			tick = next
-		}
-	}
-	today := startOfDay(now)
-	for _, it := range items {
-		if !it.Due.IsZero() && !it.Due.Before(from) && it.Due.Before(to) && !it.Done {
-			out = append(out, CalEntry{At: it.Due, Text: it.Text, Kind: CalVault, Overdue: it.Due.Before(today)})
 		}
 	}
 	sortEntries(out)

@@ -228,7 +228,7 @@ func (a *App) mainKey(m tea.KeyPressMsg) tea.Cmd {
 		a.overlay, a.scroll = oHelp, 0
 	case is("palette"):
 		a.overlay, a.query, a.palCur = oPalette, "", 0
-	case is("tab1"), is("tab2"), is("tab3"), is("tab4"), is("tab5"):
+	case is("tab1"), is("tab2"), is("tab3"), is("tab4"):
 		a.goTab(int(m.String()[0] - '1'))
 	case is("prev"):
 		a.goTab(a.tab - 1)
@@ -269,8 +269,6 @@ func (a *App) mainKey(m tea.KeyPressMsg) tea.Cmd {
 		}
 	case tabCalendar:
 		return a.calKey(m)
-	case tabLearn:
-		return a.learnKey(m)
 	}
 	if is("new") {
 		return a.openTaskForm(task.Task{Project: a.projOpen}, false)

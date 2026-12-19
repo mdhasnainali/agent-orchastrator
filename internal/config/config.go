@@ -27,13 +27,7 @@ type Project struct {
 	Permission string          `yaml:"permission,omitempty"`
 }
 
-type Vault struct {
-	Path  string `yaml:"path"`
-	Write bool   `yaml:"write"` // vault writes are off unless this is true
-}
-
 type Config struct {
-	Vault                     Vault              `yaml:"vault"`
 	TasksDir                  string             `yaml:"tasks_dir"`
 	MaxLiveSessions           int                `yaml:"max_live_sessions"`
 	CleanupScheduledAfterDays int                `yaml:"cleanup_scheduled_after_days"`
@@ -93,7 +87,6 @@ func Load() (Config, error) {
 		return cfg, err
 	}
 	cfg.TasksDir = ExpandHome(cfg.TasksDir)
-	cfg.Vault.Path = ExpandHome(cfg.Vault.Path)
 	for k, p := range cfg.Projects {
 		cfg.Projects[k] = p.normalized(ExpandHome)
 	}
@@ -144,25 +137,19 @@ func (p Project) RepoNames() []string {
 	return names
 }
 
-// Project finds a project by name. "vault" is built in when vault.path is set.
+// Project finds a project by name.
 func (c Config) Project(name string) (Project, bool) {
 	if p, ok := c.Projects[name]; ok {
 		return p.normalized(func(s string) string { return s }), true
 	}
-	if name == "vault" && c.Vault.Path != "" {
-		return Project{Path: c.Vault.Path}.normalized(func(s string) string { return s }), true
-	}
 	return Project{}, false
 }
 
-// ProjectNames lists project names, including the built-in "vault".
+// ProjectNames lists project names.
 func (c Config) ProjectNames() []string {
 	var names []string
 	for k := range c.Projects {
 		names = append(names, k)
-	}
-	if _, ok := c.Projects["vault"]; !ok && c.Vault.Path != "" {
-		names = append(names, "vault")
 	}
 	sort.Strings(names)
 	return names

@@ -198,19 +198,6 @@ func demoCalendar(from time.Time, days int, now time.Time) []CalEntry {
 			}
 		}
 	}
-	vault := map[int][]string{
-		-2: {"Call the bank"}, 0: {"Prepare sprint demo"}, 1: {"Read Go chapter 4"},
-		3: {"Renew passport", "Pay electricity bill", "Dentist at 16:00", "Book flights"},
-		6: {"Write weekly review"}, 9: {"Send invoice"}, 14: {"Plan next quarter", "Update CV"},
-	}
-	for n, texts := range vault {
-		d := today.AddDate(0, 0, n)
-		for _, t := range texts {
-			if !d.Before(from) && d.Before(from.AddDate(0, 0, days)) {
-				out = append(out, CalEntry{At: d, Text: t, Kind: CalVault, Overdue: n < 0})
-			}
-		}
-	}
 	if !today.Before(from) && today.Before(from.AddDate(0, 0, days)) {
 		out = append(out, CalEntry{At: at(today, 10, 20), Text: "T12 Fix flaky test", Kind: CalRan, State: ui.Ready, Task: "T12"},
 			CalEntry{At: at(today, 18, 0), Text: "T18 Lint sweep", Kind: CalRun, Task: "T18"})

@@ -18,25 +18,23 @@ import (
 type CalKind int
 
 const (
-	CalRun   CalKind = iota // a planned run of a task
-	CalVault                // a dated task from the vault
-	CalRan                  // a session that already ran
+	CalRun CalKind = iota // a planned run of a task
+	CalRan                // a session that already ran
 )
 
 // CalEntry is one line of the calendar.
 type CalEntry struct {
-	At      time.Time
-	Text    string
-	Kind    CalKind
-	State   ui.State // CalRan only
-	Task    string   // task id; empty for vault tasks
-	Overdue bool     // CalVault only: the date is before today
+	At    time.Time
+	Text  string
+	Kind  CalKind
+	State ui.State // CalRan only
+	Task  string   // task id
 }
 
 // calDay is everything that happens on one day.
 type calDay struct {
-	run, vault, late, ok, bad int
-	list                      []CalEntry
+	run, ok, bad int
+	list         []CalEntry
 }
 
 func (d *calDay) total() int {
@@ -82,10 +80,6 @@ func groupDays(es []CalEntry) map[string]*calDay {
 		switch {
 		case e.Kind == CalRun:
 			d.run++
-		case e.Kind == CalVault && e.Overdue:
-			d.late++
-		case e.Kind == CalVault:
-			d.vault++
 		case e.State == ui.Failed:
 			d.bad++
 		default:
@@ -131,7 +125,7 @@ func (a *App) calDays(from time.Time, n int) map[string]*calDay {
 	to := from.AddDate(0, 0, n)
 	var es []CalEntry
 	if a.live != nil {
-		es = Calendar(a.src, a.snap.Items, from, n, a.clock())
+		es = Calendar(a.src, from, n, a.clock())
 		es = append(es, ranEntries(a.tasks, from, to)...)
 	} else {
 		es = demoCalendar(from, n, a.clock())
@@ -169,10 +163,6 @@ func (a *App) entryMark(e CalEntry) (string, color.Color) {
 	switch {
 	case e.Kind == CalRun:
 		return a.sym("◆", "@"), a.p.T.Info
-	case e.Kind == CalVault && e.Overdue:
-		return a.sym("○", "o"), a.p.T.Danger
-	case e.Kind == CalVault:
-		return a.sym("○", "o"), a.p.T.Warn
 	}
 	s, _, c := a.p.Badge(e.State)
 	return s, c
@@ -198,8 +188,6 @@ func (a *App) chips(d *calDay) []seg {
 		}
 	}
 	add(d.run, a.sym("◆", "@"), a.p.T.Info)
-	add(d.vault, a.sym("○", "o"), a.p.T.Warn)
-	add(d.late, a.sym("○", "o"), a.p.T.Danger)
 	add(d.ok, a.sym("✓", "+"), a.p.T.OK)
 	add(d.bad, a.sym("✗", "x"), a.p.T.Danger)
 	return out
@@ -296,7 +284,6 @@ func (a *App) legend(w int) string {
 	var parts []string
 	parts = append(parts,
 		a.p.Fg(a.p.T.Info).Render(a.sym("◆", "@"))+a.p.Muted(" planned"),
-		a.p.Fg(a.p.T.Warn).Render(a.sym("○", "o"))+a.p.Muted(" vault"),
 		a.p.Fg(a.p.T.OK).Render(a.sym("✓", "+"))+a.p.Muted(" ran"),
 		a.p.Fg(a.p.T.Danger).Render(a.sym("✗", "x"))+a.p.Muted(" failed"))
 	line := strings.Join(parts, " ")
@@ -325,7 +312,7 @@ func (a *App) dayWord(day time.Time) string {
 	}
 }
 
-// summary is "2 scheduled · 1 vault task" for a day.
+// summary is "2 scheduled · 1 ran" for a day.
 func summary(d *calDay) string {
 	if d.total() == 0 {
 		return "nothing planned"
@@ -334,17 +321,11 @@ func summary(d *calDay) string {
 	if d.run > 0 {
 		p = append(p, fmt.Sprintf("%d scheduled", d.run))
 	}
-	if n := d.vault + d.late; n > 0 {
-		p = append(p, fmt.Sprintf("%d vault %s", n, map[bool]string{true: "task", false: "tasks"}[n == 1]))
-	}
 	if d.ok > 0 {
 		p = append(p, fmt.Sprintf("%d ran", d.ok))
 	}
 	if d.bad > 0 {
 		p = append(p, fmt.Sprintf("%d failed", d.bad))
-	}
-	if d.late > 0 {
-		p = append(p, fmt.Sprintf("%d overdue", d.late))
 	}
 	return strings.Join(p, " · ")
 }
@@ -352,16 +333,11 @@ func summary(d *calDay) string {
 // entryLine is one entry as "07:30 ◆ T20 Morning brief      in 14h", exactly w cells wide.
 func (a *App) entryLine(e CalEntry, w int, sel, marker bool) string {
 	sym, c := a.entryMark(e)
-	clock := "     "
-	if e.Kind != CalVault {
-		clock = e.At.Format("15:04")
-	}
+	clock := e.At.Format("15:04")
 	status, sc := "", a.p.T.TextMuted
 	switch {
 	case e.Kind == CalRun && e.At.After(a.clock()):
 		status = until(e.At.Sub(a.clock()))
-	case e.Kind == CalVault && e.Overdue:
-		status, sc = "overdue", a.p.T.Danger
 	case e.Kind == CalRan:
 		_, status, sc = a.p.Badge(e.State)
 		status = strings.ToLower(status)
@@ -559,9 +535,6 @@ func (a *App) agendaKey(m tea.KeyPressMsg) tea.Cmd {
 		a.calCur = clamp(a.calCur+1, len(flat))
 	case a.is(m, "enter") && len(flat) > 0:
 		e := flat[clamp(a.calCur, len(flat))]
-		if e.Task == "" {
-			return a.setToast("Vault task: " + e.Text)
-		}
 		for i, t := range a.tasks {
 			if t.ID == e.Task {
 				a.goTab(tabTasks)

@@ -38,7 +38,6 @@ type Task struct {
 	Catchup      string   `yaml:"catchup,omitempty"`
 	Enabled      bool     `yaml:"enabled"`
 	Created      string   `yaml:"created,omitempty"`
-	VaultRef     string   `yaml:"vault_ref,omitempty"` // learn tasks: the track name
 	Prompt       string   `yaml:"-"`
 	Path         string   `yaml:"-"`
 }

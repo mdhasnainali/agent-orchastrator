@@ -331,9 +331,6 @@ func (a *App) projectKey(m tea.KeyPressMsg) tea.Cmd {
 		return a.openProjectEditor(names[clamp(a.projCur, len(names))])
 	case a.is(m, "stop") && len(names) > 0:
 		name := names[clamp(a.projCur, len(names))]
-		if a.builtIn(name) {
-			return a.setToast(name + " is built in. It uses vault.path from config.yaml.")
-		}
 		lines := []string{a.p.Strong("Delete project " + name + "?")}
 		if n := len(a.projectTasks(name)); n > 0 {
 			lines = append(lines, a.p.Fg(a.p.T.Warn).Render(fmt.Sprintf("%d task(s) use it. They cannot run until you pick another project.", n)))
@@ -345,16 +342,7 @@ func (a *App) projectKey(m tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// builtIn is true for the "vault" project that comes from vault.path and has no entry of its own.
-func (a *App) builtIn(name string) bool {
-	_, own := a.cfg().Projects[name]
-	return !own
-}
-
 func (a *App) openProjectEditor(name string) tea.Cmd {
-	if name != "" && a.builtIn(name) {
-		return a.setToast(name + " is built in. It uses vault.path from config.yaml.")
-	}
 	var detect func(string) string
 	if a.live != nil {
 		detect = runner.DetectLayout

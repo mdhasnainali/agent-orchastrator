@@ -52,10 +52,9 @@ const (
 	tabProjects
 	tabTasks
 	tabCalendar
-	tabLearn
 )
 
-var tabNames = []string{"Home", "Projects", "Tasks", "Calendar", "Learn"}
+var tabNames = []string{"Home", "Projects", "Tasks", "Calendar"}
 
 // confirm is the question of a popup. No is the default; do runs on Yes.
 type confirm struct {
@@ -110,7 +109,6 @@ type App struct {
 	dismissed bool
 	daemon    bool
 	snap      Snapshot
-	learnCur  int
 	projCur   int
 	projOpen  string               // the open project page; "" shows the list
 	pe        *projEdit            // the open project editor, or nil
@@ -148,7 +146,6 @@ type App struct {
 	loading   bool      // a load is under way
 	reload    bool      // something changed while a load was under way: load once more
 	lastLoad  time.Time // when the last load started
-	vaultAt   time.Time // when the vault was last scanned
 	logBusy   bool      // a `claude logs` call is under way
 }
 
@@ -380,10 +377,8 @@ func (a *App) screen(h int) string {
 		s = a.projectsView(h)
 	case a.tab == tabTasks:
 		s = a.tasksView(h)
-	case a.tab == tabCalendar:
-		s = a.calendarView(h)
 	default:
-		s = a.learnView(h)
+		s = a.calendarView(h)
 	}
 	if n := strings.Count(s, "\n") + 1; n < h {
 		s += strings.Repeat("\n", h-n)
@@ -527,8 +522,6 @@ func (a *App) footerContext() string {
 		return "project"
 	case a.tab == tabProjects:
 		return "projects"
-	case a.tab == tabLearn:
-		return "other"
 	case len(a.tasks) == 0:
 		return "empty"
 	case a.onBoard():

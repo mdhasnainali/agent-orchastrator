@@ -1,0 +1,98 @@
+# Goals and Discord
+
+This file is the plan for book goals (built) and the Discord bot (not built yet). Book goals replace the old Learn tab and all vault code.
+
+## 1. Book goals
+
+A goal is one folder and one task. The folder holds the book and every file the tutor writes. The task starts a session on a schedule. Each session starts fresh: the files are the only memory between sessions.
+
+### Make one
+
+```sh
+orch goal new ~/goals/clean-code --pdf ~/Downloads/clean-code.pdf --every 1 --at 08:00
+orch task run T12      # the first session makes the plan
+orch task open T12     # answer it
+```
+
+- `--every` is the number of days between sessions: `1` is daily, `7` is weekly on today's weekday. Other numbers use the cron day step `*/N`, which restarts on the 1st of each month. The "New part every" rule in `GOAL.md` still decides if a new part opens.
+- `--at` is the time, `hh:mm`. `--title`, `--model` and `--effort` are optional.
+- Running it again on the same folder keeps `book.pdf` and `GOAL.md`.
+
+The task uses `permission: dontAsk` with only `Read`, `Write`, `Edit`, `Glob` and `Grep`, and `isolate: false`. So a scheduled session never stops for an approval, and it cannot run shell commands.
+
+### Folder layout
+
+```
+~/goals/clean-code/
+├── book.pdf
+├── GOAL.md        your rules: questions per quiz, batch size, pass mark, days between parts, notes
+├── PLAN.md        the parts with page ranges; a box is ticked when you pass
+├── progress.md    part, status, attempt, last_score, last_date
+├── LOG.md         one line per finished quiz
+└── parts/03-functions/
+    ├── lesson.md
+    ├── quiz-2026-12-19-1.md
+    └── weak-points.md
+```
+
+### How a session works
+
+The full rules are the task prompt, `goal.Prompt` in `internal/goal/goal.go`. In short:
+
+1. **First session.** Claude reads the table of contents and splits the book into parts of 15 to 30 pages. It writes `PLAN.md` and waits until you say `ok`.
+2. **Every later session.** Claude reads `progress.md`. After a pass, a new part opens only when the "New part every" days have gone by. After a fail, the session re-teaches the weak points and gives a new quiz.
+3. **Lesson.** Claude writes `lesson.md` with the page range and key questions, not a summary. You read the pages, then reply `ready`.
+4. **Quiz.** 20 questions in batches of 5. During the quiz there are no grades or hints. After the last answer, Claude grades all answers in one pass and shows the score, PASS or FAIL, and what you missed. It writes the quiz file, `LOG.md` and the status. That result is final. The next session only reads the status.
+5. **Fail.** Claude writes `weak-points.md`. Reply `retry` to re-learn and take a new quiz now, or wait for the next session. Old questions are never reused.
+
+Commands at any time: `retry`, `replan`, `regrade <n>`.
+
+When a goal session ends, the notification shows the newest `LOG.md` line, for example `Clean Code: 2026-12-19 · 03 · attempt 2 · 85% · PASS`.
+
+Claude grades the answers. The quiz file shows every grade with its reason, so you can check it and send `regrade <n>`.
+
+## 2. Discord (not built yet)
+
+### Rules
+
+1. Each project has one channel. Goals and tasks with no project use `default_channel`.
+2. Each task has one thread in its channel, named like `T12 · Clean Code`. Its id is saved in the task file as `discord_thread`.
+3. Every bot message starts with a tag like `[T12 run 5]`.
+4. The bot posts when a run starts, needs you, is done, or failed.
+5. In a task thread, plain text continues the task's last session. Text that starts with `!` is a command: `!run`, `!stop`, `!status`, `!logs`, `!retry`.
+6. In the main channel `#orch` and in project channels: `!tasks`, `!tasks done`, `!tasks all`, `!running`, `!run T12`, `!stop T12`, `!status T12`, `!new <words>`. A project channel lists only its own tasks.
+7. `!new` runs a fresh Claude session in `~/.local/share/orch/assistant/`. It turns your words into a task draft. Nothing is saved until you reply `!yes`. A draft can never use `bypassPermissions`.
+
+### Config
+
+```yaml
+discord:
+  token_file: ~/.config/orch/discord-token   # chmod 600
+  user_id: "1234567890"                      # only this user's messages are read
+  default_channel: "111..."
+projects:
+  shop:
+    discord_channel: "222..."
+```
+
+### How it works
+
+- Sending uses the HTTP API: `POST /channels/{id}/messages`. It needs only Go's standard library.
+- Replies are read by polling `GET /channels/{id}/messages?after=<last id>` every 5 seconds, only for the main channel, project channels, and the threads of tasks with a live session. The last message id read per channel is kept in one JSON file in the data folder.
+- It all runs inside `orch daemon`.
+- The bot needs "Message Content Intent" turned on in the Developer Portal, or Discord sends empty message text. It needs these permissions: View Channel, Send Messages, Create Public Threads, Send Messages in Threads, Read Message History.
+
+### Security
+
+Text that the bot accepts becomes a prompt for Claude on your machine. So the bot ignores every message that is not from `user_id`, ignores bots, and can never change a task's permission mode.
+
+## 3. Decisions
+
+- **No SQLite.** Notes and quizzes must be Markdown, so Markdown is the source of truth. Add SQLite later only as an index for reports across goals.
+- **Polling, not the Gateway.** A 5-second delay is fine, and polling needs no websocket dependency.
+
+## 4. Order of work
+
+1. Book goals, and removing the vault code. Done.
+2. Discord sending: channels, threads, tags.
+3. Discord replies, the channel commands, and `!new`.
