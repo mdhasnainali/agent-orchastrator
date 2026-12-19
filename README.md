@@ -213,6 +213,8 @@ It prints the command that starts the service.
 | `orch stop <id> [run]` | Stop a session |
 | `orch ls` | List all Claude sessions on this machine, joined to tasks |
 | `orch daemon install` / `status` / `uninstall` | Manage the scheduler service |
+| `orch goal new <folder> --pdf <file>` | Make a book goal: one part per session, a quiz, the next part after a pass |
+| `orch discord test` | Send a test message to each Discord channel in the config |
 | `orch template init` | Write two starter prompt templates |
 | `orch doctor` | Check `claude`, login, config, projects and the scheduler |
 | `orch update [--check]` | Update to the newest release |

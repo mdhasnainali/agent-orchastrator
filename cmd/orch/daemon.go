@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"orch/internal/config"
+	"orch/internal/discord"
 	"orch/internal/sched"
 )
 
@@ -42,6 +43,16 @@ func runDaemon(*cobra.Command, []string) error {
 	fmt.Fprintln(os.Stderr, "orch daemon started. It checks every 30 seconds. Stop it with ctrl+c.")
 	d := sched.New(r)
 	d.Reload = config.Load
+	bot, err := discord.Open(r.Cfg.Discord)
+	if err != nil {
+		return err
+	}
+	if bot != nil {
+		bot.Log = d.Log
+		bot.Start(ctx)
+		d.Discord = bot
+		fmt.Fprintln(os.Stderr, "Discord is on. Task news goes to each task's thread.")
+	}
 	d.Loop(ctx)
 	return nil
 }

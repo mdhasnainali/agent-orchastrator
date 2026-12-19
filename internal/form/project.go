@@ -234,7 +234,8 @@ func (f *ProjectForm) repoName(i int) string {
 // Build makes the project from the values.
 func (f *ProjectForm) Build() (string, config.Project) {
 	t := f.model.Build()
-	p := config.Project{Model: t.Model, Effort: t.Effort, Permission: t.Permission, Repos: map[string]config.Repo{}}
+	p := config.Project{Model: t.Model, Effort: t.Effort, Permission: t.Permission, Repos: map[string]config.Repo{},
+		DiscordChannel: f.Cfg.Projects[f.Old].DiscordChannel} // the form has no field for it; keep it
 	for i := 0; i < f.Repos; i++ {
 		get := func(k string) string { return strings.TrimSpace(f.Vals[RepoID(i, k)]) }
 		r := config.Repo{Path: get("path"), Prefix: get("prefix"), Layout: get("layout")}

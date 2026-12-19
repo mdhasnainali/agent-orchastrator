@@ -320,6 +320,7 @@ The scheduler (`orch daemon`) reads `config.yaml` once, when it starts. After yo
   - Keys: `←` `↑` `↓` `→` move by day or week, `,` and `.` (or `pgup` `pgdn`) change month, `t` goes to today, `enter` in the month view (or `o` in both views) opens the Tasks tab with only the tasks that run on the selected day (`esc` goes back to the calendar), `v` switches to the list, and `n` starts a new task for the selected day.
   - Planned runs come from your cron lines. Finished runs come from your sessions.
 - **Book goals.** `orch goal new <folder> --pdf <book.pdf> --every 1 --at 08:00` makes a folder and a task that teaches you the book one part at a time. Each part ends with a quiz, and the next part opens only after you pass. Everything is saved as Markdown in the folder. See `08-goals-and-discord.md`.
+- **Discord.** Set `discord.token_file` and `discord.default_channel` in `config.yaml`, and `discord_channel` on a project if it should have its own channel. Run `orch discord test`, then restart the scheduler. Each task gets one thread, and every message starts with a tag like `[T12 run 5]`. Setup steps are in `08-goals-and-discord.md`.
 
 ## 9f. Try it with demo tasks
 

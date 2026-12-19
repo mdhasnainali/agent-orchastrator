@@ -25,9 +25,27 @@ type Project struct {
 	Model      string          `yaml:"model,omitempty"`
 	Effort     string          `yaml:"effort,omitempty"`
 	Permission string          `yaml:"permission,omitempty"`
+	// DiscordChannel gets this project's task threads; empty uses discord.default_channel.
+	DiscordChannel string `yaml:"discord_channel,omitempty"`
+}
+
+// Discord is the bot that posts task news. It is off while TokenFile is empty.
+type Discord struct {
+	TokenFile      string `yaml:"token_file"`
+	UserID         string `yaml:"user_id"`         // only this user's messages are read
+	DefaultChannel string `yaml:"default_channel"` // threads of tasks whose project has no channel
+}
+
+// Channel is the channel that holds the threads of a project's tasks; "" when there is none.
+func (c Config) Channel(project string) string {
+	if p, ok := c.Projects[project]; ok && p.DiscordChannel != "" {
+		return p.DiscordChannel
+	}
+	return c.Discord.DefaultChannel
 }
 
 type Config struct {
+	Discord                   Discord            `yaml:"discord"`
 	TasksDir                  string             `yaml:"tasks_dir"`
 	MaxLiveSessions           int                `yaml:"max_live_sessions"`
 	CleanupScheduledAfterDays int                `yaml:"cleanup_scheduled_after_days"`
@@ -87,6 +105,7 @@ func Load() (Config, error) {
 		return cfg, err
 	}
 	cfg.TasksDir = ExpandHome(cfg.TasksDir)
+	cfg.Discord.TokenFile = ExpandHome(cfg.Discord.TokenFile)
 	for k, p := range cfg.Projects {
 		cfg.Projects[k] = p.normalized(ExpandHome)
 	}

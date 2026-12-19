@@ -1,0 +1,222 @@
+// Package discord posts task news to Discord: one thread per task, in its project's channel.
+// The rules are in docs/08-goals-and-discord.md.
+package discord
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"orch/internal/config"
+	"orch/internal/task"
+)
+
+const (
+	API        = "https://discord.com/api/v10"
+	maxContent = 2000 // characters in one message
+	publicType = 11   // PUBLIC_THREAD
+	archiveMin = 10080
+)
+
+// ErrNotFound is a 404: the channel or thread is gone, or the bot cannot see it.
+var ErrNotFound = errors.New("discord: not found")
+
+// Bot sends messages. Post queues them; one worker sends them in order, so a slow Discord never blocks the caller.
+type Bot struct {
+	Token string
+	API   string
+	State string // JSON file: task id -> its thread
+	HTTP  *http.Client
+	Log   func(format string, args ...any)
+	queue chan post
+	mu    sync.Mutex
+}
+
+type post struct {
+	channel string
+	t       task.Task
+	text    string
+}
+
+// thread is where a task's messages go. Channel is kept so a task that moves to another channel gets a new thread.
+type thread struct {
+	Channel string `json:"channel"`
+	Thread  string `json:"thread"`
+}
+
+// Open reads the token. It returns nil, nil when Discord is not set up.
+func Open(cfg config.Discord) (*Bot, error) {
+	if cfg.TokenFile == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(cfg.TokenFile)
+	if err != nil {
+		return nil, fmt.Errorf("discord token: %w", err)
+	}
+	token := strings.TrimSpace(string(data))
+	if token == "" {
+		return nil, fmt.Errorf("discord token: %s is empty", cfg.TokenFile)
+	}
+	return &Bot{Token: token, API: API, State: filepath.Join(config.DataDir(), "discord.json"),
+		HTTP: &http.Client{Timeout: 15 * time.Second}, Log: func(string, ...any) {}}, nil
+}
+
+// Start runs the sender until ctx ends.
+func (b *Bot) Start(ctx context.Context) {
+	b.queue = make(chan post, 100)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case p := <-b.queue:
+				if err := b.Deliver(p.channel, p.t, p.text); err != nil {
+					b.Log("discord: %s: %v", p.t.ID, err)
+				}
+			}
+		}
+	}()
+}
+
+// Post queues text for the thread of task t in channel. An empty channel sends nothing.
+func (b *Bot) Post(channel string, t task.Task, text string) {
+	if b == nil || channel == "" {
+		return
+	}
+	select {
+	case b.queue <- post{channel, t, text}:
+	default:
+		b.Log("discord: queue full, dropped a message for %s", t.ID)
+	}
+}
+
+// Deliver sends text to the thread of task t now, and makes the thread when it is missing or gone.
+func (b *Bot) Deliver(channel string, t task.Task, text string) error {
+	for try := 0; try < 2; try++ {
+		id, err := b.threadOf(channel, t)
+		if err != nil {
+			return err
+		}
+		_, err = b.Send(id, text)
+		if !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		b.forget(t.ID) // deleted by hand: the next try makes a new one
+	}
+	return ErrNotFound
+}
+
+// Send posts one message and returns its id. Long text is cut to Discord's limit. Mentions never ping anyone.
+func (b *Bot) Send(channel, text string) (string, error) {
+	if r := []rune(text); len(r) > maxContent {
+		text = string(r[:maxContent-1]) + "…"
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	err := b.call("POST", "/channels/"+channel+"/messages",
+		map[string]any{"content": text, "allowed_mentions": map[string]any{"parse": []string{}}}, &out)
+	return out.ID, err
+}
+
+func (b *Bot) threadOf(channel string, t task.Task) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	threads := b.load()
+	if th, ok := threads[t.ID]; ok && th.Channel == channel {
+		return th.Thread, nil
+	}
+	name := []rune(t.ID + " · " + t.Title)
+	if len(name) > 100 {
+		name = name[:100]
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := b.call("POST", "/channels/"+channel+"/threads",
+		map[string]any{"name": string(name), "type": publicType, "auto_archive_duration": archiveMin}, &out); err != nil {
+		return "", fmt.Errorf("make thread in channel %s: %w", channel, err)
+	}
+	threads[t.ID] = thread{channel, out.ID}
+	return out.ID, b.save(threads)
+}
+
+func (b *Bot) forget(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	threads := b.load()
+	delete(threads, id)
+	b.save(threads)
+}
+
+func (b *Bot) load() map[string]thread {
+	threads := map[string]thread{}
+	if data, err := os.ReadFile(b.State); err == nil {
+		json.Unmarshal(data, &threads)
+	}
+	return threads
+}
+
+func (b *Bot) save(threads map[string]thread) error {
+	data, err := json.MarshalIndent(threads, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(b.State), 0o755); err != nil {
+		return err
+	}
+	tmp := b.State + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, b.State)
+}
+
+// call sends one request. On 429 it waits as long as Discord says (at most 30 s) and tries again, up to 3 times.
+func (b *Bot) call(method, path string, body, out any) error {
+	data, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	for try := 0; ; try++ {
+		req, err := http.NewRequest(method, b.API+path, bytes.NewReader(data))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bot "+b.Token)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "DiscordBot (orch, 1)")
+		resp, err := b.HTTP.Do(req)
+		if err != nil {
+			return err
+		}
+		reply, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		switch {
+		case resp.StatusCode == http.StatusTooManyRequests && try < 3:
+			var limit struct {
+				RetryAfter float64 `json:"retry_after"`
+			}
+			json.Unmarshal(reply, &limit)
+			time.Sleep(min(time.Duration(limit.RetryAfter*float64(time.Second)), 30*time.Second))
+			continue
+		case resp.StatusCode == http.StatusNotFound:
+			return ErrNotFound
+		case resp.StatusCode >= 300:
+			return fmt.Errorf("discord %s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(reply)))
+		}
+		if out != nil {
+			return json.Unmarshal(reply, out)
+		}
+		return nil
+	}
+}

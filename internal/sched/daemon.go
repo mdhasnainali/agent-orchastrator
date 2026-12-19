@@ -11,10 +11,12 @@ import (
 
 	"orch/internal/claudecli"
 	"orch/internal/config"
+	"orch/internal/discord"
 	"orch/internal/goal"
 	"orch/internal/notify"
 	"orch/internal/runner"
 	"orch/internal/task"
+	"orch/internal/transcript"
 )
 
 const (
@@ -61,6 +63,8 @@ type Daemon struct {
 	Now     func() time.Time
 	Notify  func(title, body string)
 	Reload  func() (config.Config, error) // reads the config again on every tick; nil keeps R as it is
+	Discord *discord.Bot                  // nil: Discord is off
+	Reply   func(sessionID string) string // Claude's last reply, for Discord
 	prev    map[string]string             // session id -> state, for notifications
 	waiting map[string]bool               // tasks that are due but wait for a free session
 	seen    bool
@@ -69,7 +73,9 @@ type Daemon struct {
 }
 
 func New(r runner.Runner) *Daemon {
-	return &Daemon{R: r, Now: time.Now, Notify: notify.Send, prev: map[string]string{}, waiting: map[string]bool{},
+	reader := transcript.NewReader()
+	reply := func(id string) string { use, _ := reader.Get(id); return use.Result }
+	return &Daemon{R: r, Now: time.Now, Notify: notify.Send, Reply: reply, prev: map[string]string{}, waiting: map[string]bool{},
 		Log: func(f string, a ...any) { fmt.Fprintf(os.Stderr, time.Now().Format("15:04:05 ")+f+"\n", a...) }}
 }
 
@@ -142,7 +148,9 @@ func (d *Daemon) Tick() {
 			d.Log("%s is due, waiting: %d live sessions", t.ID, live)
 			if !d.waiting[t.ID] {
 				d.waiting[t.ID] = true
-				d.Notify("orch · "+t.ID, fmt.Sprintf("%s waits: %d sessions are live (max_live_sessions)", t.Title, live))
+				msg := fmt.Sprintf("%s waits: %d sessions are live (max_live_sessions)", t.Title, live)
+				d.Notify("orch · "+t.ID, msg)
+				d.post(t, 0, msg)
 			}
 			continue
 		}
@@ -175,10 +183,30 @@ func baseBusy(runs []task.Run, state map[string]string) bool {
 	return false
 }
 
+// post sends text to the task's Discord thread, tagged "[T12 run 5]" (or "[T12]" when run is 0).
+func (d *Daemon) post(t task.Task, run int, text string) {
+	if d.Discord == nil {
+		return
+	}
+	tag := "[" + t.ID + "]"
+	if run > 0 {
+		tag = fmt.Sprintf("[%s run %d]", t.ID, run)
+	}
+	d.Discord.Post(d.R.Cfg.Channel(t.Project), t, tag+" "+text)
+}
+
+func (d *Daemon) lastReply(sessionID string) string {
+	if d.Reply == nil {
+		return ""
+	}
+	return d.Reply(sessionID)
+}
+
 // skip writes a line so the daemon does not try this tick again.
 func (d *Daemon) skip(t task.Task, why string) {
 	d.Log("%s skipped: %s", t.ID, why)
 	d.Notify("orch · "+t.ID, t.Title+": scheduled run skipped: "+why)
+	d.post(t, 0, t.Title+": scheduled run skipped: "+why)
 	d.R.Store.AppendRun(t.ID, task.Run{At: d.Now().Format(time.RFC3339), Trigger: "schedule", Skipped: why})
 }
 
@@ -196,8 +224,16 @@ func (d *Daemon) notifyChanges(tasks []task.Task, state map[string]string) {
 			if !d.seen || now == "" || now == old {
 				continue
 			}
+			if old == "" {
+				d.post(t, r.Run, t.Title+": started")
+			}
 			if word := map[string]string{"blocked": "needs you", "done": "is ready", "failed": "failed"}[now]; word != "" {
-				d.Notify("orch · "+t.ID, goal.Body(t, r, word))
+				text := goal.Body(t, r, word)
+				d.Notify("orch · "+t.ID, text)
+				if reply := d.lastReply(r.SessionID); reply != "" && now != "failed" {
+					text += "\n\n" + reply
+				}
+				d.post(t, r.Run, text)
 			}
 		}
 	}

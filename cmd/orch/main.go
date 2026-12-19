@@ -84,6 +84,7 @@ func root() *cobra.Command {
 		daemonCmd(),
 		templateCmd(),
 		goalCmd(),
+		discordCmd(),
 		updateCmd(),
 		&cobra.Command{Use: "doctor", Short: "Check the setup", Args: cobra.NoArgs, RunE: doctor},
 	)

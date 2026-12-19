@@ -1,6 +1,6 @@
 # Goals and Discord
 
-This file is the plan for book goals (built) and the Discord bot (not built yet). Book goals replace the old Learn tab and all vault code.
+This file is the plan for book goals (built) and the Discord bot (sending is built; replies and commands are not). Book goals replace the old Learn tab and all vault code.
 
 ## 1. Book goals
 
@@ -51,14 +51,30 @@ When a goal session ends, the notification shows the newest `LOG.md` line, for e
 
 Claude grades the answers. The quiz file shows every grade with its reason, so you can check it and send `regrade <n>`.
 
-## 2. Discord (not built yet)
+## 2. Discord
+
+### Set it up
+
+1. In the Discord Developer Portal, make an application and add a bot. Copy its token.
+2. Turn on "Message Content Intent" on the Bot page. Sending works without it; replies (step 3 of the work) need it.
+3. Invite the bot to your private server with these permissions: View Channel, Send Messages, Create Public Threads, Send Messages in Threads, Read Message History.
+4. Turn on Developer Mode in Discord (Settings, Advanced). Then right-click a channel or your name and choose "Copy ID".
+5. Save the token and add the config below:
+
+   ```sh
+   printf '%s\n' 'YOUR-TOKEN' > ~/.config/orch/discord-token
+   chmod 600 ~/.config/orch/discord-token
+   ```
+
+6. Run `orch discord test`. It sends one message to each channel and says which ones fail.
+7. Restart the scheduler. Only `orch daemon` posts, so the TUI and the CLI never post twice.
 
 ### Rules
 
 1. Each project has one channel. Goals and tasks with no project use `default_channel`.
-2. Each task has one thread in its channel, named like `T12 · Clean Code`. Its id is saved in the task file as `discord_thread`.
+2. Each task has one thread in its channel, named like `T12 · Clean Code`. The thread ids are kept in `~/.local/share/orch/discord.json`, not in the task file, so the scheduler never rewrites a task you may be editing. A thread you delete is made again on the next message. A task that moves to another channel gets a new thread.
 3. Every bot message starts with a tag like `[T12 run 5]`.
-4. The bot posts when a run starts, needs you, is done, or failed.
+4. The bot posts when a run starts, needs you, is done, or failed, and when a scheduled run waits or is skipped. "Needs you" and "is ready" also carry Claude's last reply, so you see the quiz questions in the thread. Messages are cut at 2000 characters, and they never ping anyone.
 5. In a task thread, plain text continues the task's last session. Text that starts with `!` is a command: `!run`, `!stop`, `!status`, `!logs`, `!retry`.
 6. In the main channel `#orch` and in project channels: `!tasks`, `!tasks done`, `!tasks all`, `!running`, `!run T12`, `!stop T12`, `!status T12`, `!new <words>`. A project channel lists only its own tasks.
 7. `!new` runs a fresh Claude session in `~/.local/share/orch/assistant/`. It turns your words into a task draft. Nothing is saved until you reply `!yes`. A draft can never use `bypassPermissions`.
@@ -94,5 +110,5 @@ Text that the bot accepts becomes a prompt for Claude on your machine. So the bo
 ## 4. Order of work
 
 1. Book goals, and removing the vault code. Done.
-2. Discord sending: channels, threads, tags.
+2. Discord sending: channels, threads, tags. Done.
 3. Discord replies, the channel commands, and `!new`.

@@ -1,14 +1,20 @@
 package sched
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"orch/internal/claudecli"
 	"orch/internal/config"
+	"orch/internal/discord"
 	"orch/internal/runner"
 	"orch/internal/task"
 )
@@ -146,5 +152,55 @@ func TestSecondDaemonCannotLock(t *testing.T) {
 	defer first.Close()
 	if _, err := Lock(path); err == nil {
 		t.Fatal("second lock must fail")
+	}
+}
+
+// Discord gets "started" when a session appears, then the state change with Claude's last reply, in the task's thread.
+func TestPostsToDiscord(t *testing.T) {
+	var mu sync.Mutex
+	var sent []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/threads") {
+			w.Write([]byte(`{"id":"th1"}`))
+			return
+		}
+		var body struct{ Content string }
+		json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		sent = append(sent, r.URL.Path+" "+body.Content)
+		mu.Unlock()
+		w.Write([]byte(`{"id":"m"}`))
+	}))
+	defer server.Close()
+	e := setup(t, `[]`, 5)
+	e.d.R.Cfg.Discord.DefaultChannel = "chan"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	bot := &discord.Bot{Token: "x", API: server.URL, State: filepath.Join(e.dir, "discord.json"), HTTP: server.Client(), Log: func(string, ...any) {}}
+	bot.Start(ctx)
+	e.d.Discord = bot
+	e.d.Reply = func(string) string { return "Question 1: why?" }
+	tk := e.add(t, task.Task{Title: "Quiz", Schedule: "* * * * *"})
+	e.d.Tick() // starts the run
+	e.d.Tick() // sees the new session
+	agents := filepath.Join(e.dir, "agents.json")
+	data, _ := os.ReadFile(agents)
+	os.WriteFile(agents, []byte(strings.ReplaceAll(string(data), `"working"`, `"done"`)), 0o644)
+	e.d.Tick()
+	want := []string{"/channels/th1/messages [" + tk.ID + " run 1] Quiz: started",
+		"/channels/th1/messages [" + tk.ID + " run 1] Quiz run 1 is ready\n\nQuestion 1: why?"}
+	for wait := 0; wait < 100; wait++ {
+		mu.Lock()
+		n := len(sent)
+		mu.Unlock()
+		if n >= len(want) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(sent, "|") != strings.Join(want, "|") {
+		t.Fatalf("sent:\n%s\nwant:\n%s", strings.Join(sent, "\n"), strings.Join(want, "\n"))
 	}
 }
