@@ -38,7 +38,7 @@ func (a *App) openReports(i int) tea.Cmd {
 	if a.live == nil || i >= len(a.src) {
 		return a.setToast("Reports need the real app.")
 	}
-	if a.src[i].Kind == "goal" {
+	if a.src[i].Tutor() {
 		return a.openNotes(i)
 	}
 	reportFile, headsFile := report.Paths(a.cfg().TasksDir, a.src[i].ID)

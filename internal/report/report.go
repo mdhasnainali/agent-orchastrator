@@ -37,7 +37,7 @@ func Paths(tasksDir, id string) (reportFile, headsUpFile string) {
 
 // Record adds run r of task t to its files, once. reply gives Claude's last reply of a session.
 func Record(tasksDir string, t task.Task, r task.Run, reply func(sessionID string) string) error {
-	if t.Kind == "goal" || r.SessionID == "" {
+	if t.Tutor() || r.SessionID == "" {
 		return nil
 	}
 	reportFile, headsFile := Paths(tasksDir, t.ID)

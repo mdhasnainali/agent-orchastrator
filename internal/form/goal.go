@@ -28,9 +28,9 @@ type GoalForm struct {
 
 // Goal is what the form makes.
 type Goal struct {
-	Dir, PDF, Title, At, Model, Effort string
-	Every                              int
-	PlanNow                            bool
+	Dir, PDF, Title, At, Model, Effort, Notes string
+	Every                                     int
+	PlanNow                                   bool
 }
 
 func NewGoal(cfg config.Config) *GoalForm {
@@ -52,6 +52,9 @@ func (f *GoalForm) Fields() []Field {
 			Hint: "Every note, quiz and score of this book is saved here as Markdown."},
 		{ID: "pdf", Label: "Book PDF", Kind: Text, Placeholder: "~/Downloads/clean-code.pdf",
 			Hint: "It is copied into the folder as book.pdf."},
+		{ID: "notes", Label: "Instructions", Kind: Area,
+			Placeholder: "Optional. For example: I know SQL well, skip chapter 1. Focus on replication. Use Go in examples.",
+			Hint:        "Tells the tutor how to plan and teach. Saved in GOAL.md under Notes for the tutor; you can change it there later."},
 		{ID: "every", Label: "Sessions", Kind: Choice, Opts: everies},
 		{ID: "at", Label: "Time", Kind: Text, Placeholder: "08:00", Hint: "When the session starts, hh:mm."},
 	}
@@ -66,7 +69,7 @@ func (f *GoalForm) Fields() []Field {
 
 func (f *GoalForm) Val(id string) string         { return f.Vals[id] }
 func (f *GoalForm) Selected(fl Field) (int, Opt) { return f.model.Selected(fl) }
-func (f *GoalForm) Set(id, val string)           { f.model.Set(id, val) }
+func (f *GoalForm) Set(id, val string)           { f.model.Set(id, val) } // also sets Vals: they are shared
 func (f *GoalForm) Do(id string) string          { return id }
 func (f *GoalForm) text(id string) string        { return strings.TrimSpace(f.Vals[id]) }
 func (f *GoalForm) path(id string) string        { return config.ExpandHome(f.text(id)) }
@@ -156,7 +159,8 @@ func (f *GoalForm) Dirty() bool {
 func (f *GoalForm) Build() Goal {
 	dir, _ := filepath.Abs(f.path("dir"))
 	model, effort := f.model0()
-	g := Goal{Dir: dir, Title: f.text("title"), At: f.text("at"), Model: model, Effort: effort, Every: f.every(), PlanNow: f.Vals["plan"] == "yes"}
+	g := Goal{Dir: dir, Title: f.text("title"), At: f.text("at"), Model: model, Effort: effort, Every: f.every(), PlanNow: f.Vals["plan"] == "yes",
+		Notes: strings.TrimSpace(f.Vals["notes"])}
 	if !f.hasBook() {
 		g.PDF = f.path("pdf")
 	}
@@ -171,6 +175,9 @@ func (f *GoalForm) Summary() []string {
 	}
 	if model, _ := f.model0(); model != "" {
 		out = append(out, "Model: "+model+".")
+	}
+	if f.text("notes") != "" {
+		out = append(out, "Your instructions go into GOAL.md; the tutor reads them in every session.")
 	}
 	if f.Vals["plan"] == "yes" {
 		out = append(out, "On save: the first session starts and shows you the plan.")

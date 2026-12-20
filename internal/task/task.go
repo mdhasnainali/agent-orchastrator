@@ -22,6 +22,7 @@ type Task struct {
 	Title        string   `yaml:"title"`
 	Kind         string   `yaml:"kind,omitempty"`
 	Deleted      string   `yaml:"deleted,omitempty"` // the date it was deleted; such a file is hidden and never runs
+	Goal         string   `yaml:"goal,omitempty"`    // kind plan: the id of the goal it makes the plan for
 	Status       string   `yaml:"status,omitempty"`
 	Project      string   `yaml:"project,omitempty"` // empty: no project; the task then needs Dir
 	Repos        []string `yaml:"repos,omitempty"`   // repos of the project; one session each
@@ -99,6 +100,9 @@ func (t Task) RepoOrder() []string {
 	}
 	return out
 }
+
+// Tutor reports whether the task is a book goal or a goal's plan: it keeps its own files in its folder.
+func (t Task) Tutor() bool { return t.Kind == "goal" || t.Kind == "plan" }
 
 // FileName is <id>-<slug>.md.
 func (t Task) FileName() string { return strings.ToLower(t.ID) + "-" + Slug(t.Title) + ".md" }

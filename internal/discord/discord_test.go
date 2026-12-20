@@ -134,6 +134,10 @@ func TestRoute(t *testing.T) {
 			t.Errorf("%s:\n got %+v\nwant %+v", c.t.ID, got, c.want)
 		}
 	}
+	plan := task.Task{ID: "T5", Title: "Plan · Clean Code", Kind: "plan", Goal: "T4"}
+	if got := Route(cfg, plan, run); got.Own != "goal:T4" || got.Name != "clean-code" || got.Task != "T5" || got.Thread != "T5/s3" {
+		t.Errorf("a plan goes to its goal's channel, in its own thread: %+v", got)
+	}
 	if got := Route(cfg, cases[3].t, nil); got.Thread != "" || got.Own != "goal:T4" {
 		t.Errorf("goal news with no session goes in the goal channel itself: %+v", got)
 	}

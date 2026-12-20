@@ -88,6 +88,7 @@ func (a *App) load() tea.Cmd {
 		if err != nil {
 			return loadedMsg{err: err, fatal: true}
 		}
+		l.R.FinishPlans(tasks)
 		agents, err := l.R.Claude.Agents()
 		snap := Build(tasks, func(id string) []task.Run { r, _ := l.R.Store.ReadRuns(id); return r }, agents, time.Now())
 		snap.Bad = bad

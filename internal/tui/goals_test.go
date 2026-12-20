@@ -79,8 +79,20 @@ func TestGoalFormMakesGoal(t *testing.T) {
 	}
 	runAction(t, a, cmd)
 	tasks, _, _ := store.List()
-	if len(tasks) != 1 || tasks[0].Kind != "goal" || tasks[0].Title != "Clean Code" || tasks[0].Schedule != "0 8 * * *" {
+	if len(tasks) != 2 || tasks[0].Kind != "goal" || tasks[0].Title != "Clean Code" || tasks[0].Schedule != "0 8 * * *" {
 		t.Fatalf("saved %+v", tasks)
+	}
+	if p := tasks[1]; p.Kind != "plan" || p.Goal != tasks[0].ID || p.Title != "Plan · Clean Code" || p.Schedule != "" {
+		t.Fatalf("the plan task: %+v", p)
+	}
+	a.Update(a.load()())
+	if screen := ansi.Strip(a.render()); !strings.Contains(screen, "T2 makes it with you") {
+		t.Errorf("the goal must point to its plan task:\n%s", screen)
+	}
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [ ] 01 Intro · pages 1-20\n"), 0o644) // you approved the plan
+	a.Update(a.load()())
+	if p, _ := store.Get(tasks[1].ID); p.Status != "done" {
+		t.Errorf("a plan task is done once PLAN.md exists, status %q", p.Status)
 	}
 	for _, f := range []string{"book.pdf", "GOAL.md"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
@@ -193,5 +205,40 @@ func TestTaskReports(t *testing.T) {
 	}
 	if strings.Contains(screen, "**failed**") {
 		t.Error("Markdown must be rendered, not shown raw")
+	}
+}
+
+// The Instructions box takes many lines, and they land in GOAL.md for the tutor.
+func TestGoalFormInstructions(t *testing.T) {
+	a, _ := goalApp(t)
+	dir, pdf := filepath.Join(t.TempDir(), "book"), filepath.Join(t.TempDir(), "b.pdf")
+	os.WriteFile(pdf, []byte("%PDF-1.4"), 0o644)
+	press(a, "5", "n")
+	typeText(a, "DDIA")
+	press(a, "tab")
+	typeText(a, dir)
+	press(a, "tab")
+	typeText(a, pdf)
+	press(a, "tab")
+	if a.pe.cur != "notes" {
+		t.Fatalf("after the PDF comes Instructions, got %s", a.pe.cur)
+	}
+	typeText(a, "Skip part one.")
+	press(a, "enter")
+	typeText(a, "Teach leader election.")
+	if screen := ansi.Strip(a.render()); !strings.Contains(screen, "Instructions") || !strings.Contains(screen, "Teach leader election.") {
+		t.Fatalf("the box must show the text:\n%s", screen)
+	}
+	for a.pe.cur != "plan" {
+		press(a, "tab")
+	}
+	press(a, "right")
+	for a.pe.cur != idSave {
+		press(a, "tab")
+	}
+	runAction(t, a, a.projectEditKey(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	data, _ := os.ReadFile(filepath.Join(dir, "GOAL.md"))
+	if !strings.Contains(string(data), "Skip part one.\nTeach leader election.") {
+		t.Fatalf("GOAL.md:\n%s", data)
 	}
 }

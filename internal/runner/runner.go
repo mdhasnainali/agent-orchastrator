@@ -94,7 +94,7 @@ func (r Runner) Spec(t task.Task, n int, base string) claudecli.Spec {
 		Isolate: t.Isolate, Start: t.Start, BaseSession: base,
 	}
 	spec.System = report.Instructions
-	if t.Kind == "goal" { // a goal session follows its tutor rules and keeps its own files
+	if t.Tutor() { // a goal session follows its tutor rules and keeps its own files
 		spec.System = goal.Style
 	}
 	return spec
@@ -230,6 +230,17 @@ func freshPrompt(t task.Task, tweak string) string {
 }
 
 // SetStatus writes the status of a task. It reads the file again, so changes made since are kept.
+// FinishPlans marks a plan task done once its goal folder has a PLAN.md: you approved the plan.
+func (r Runner) FinishPlans(tasks []task.Task) {
+	for i, t := range tasks {
+		if t.Kind == "plan" && t.Status != "done" && goal.Read(config.ExpandHome(t.Dir)).Planned {
+			if r.SetStatus(t.ID, "done") == nil {
+				tasks[i].Status = "done"
+			}
+		}
+	}
+}
+
 func (r Runner) SetStatus(id, status string) error {
 	t, err := r.Store.Get(id)
 	if err != nil || t.Status == status {

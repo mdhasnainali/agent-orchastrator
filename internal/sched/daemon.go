@@ -112,6 +112,7 @@ func (d *Daemon) Tick() {
 		d.Log("cannot read tasks: %v", err)
 		return
 	}
+	d.R.FinishPlans(tasks)
 	agents, err := d.R.Claude.Agents()
 	if err != nil {
 		d.Log("cannot read Claude sessions: %v", err)
@@ -204,7 +205,7 @@ func tagged(t task.Task, r *task.Run, text string) string {
 // whole reply. Long text goes as several messages (discord.Chunks).
 func finished(t task.Task, state, reply string) string {
 	summary, corners, heads := report.Parse(reply)
-	if t.Kind == "goal" || state != "done" || summary == "" {
+	if t.Tutor() || state != "done" || summary == "" {
 		return reply
 	}
 	none := func(s string) string {

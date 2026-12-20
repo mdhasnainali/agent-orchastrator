@@ -21,7 +21,7 @@ var Tools = []string{"Read", "Write", "Edit", "Glob", "Grep"}
 
 // New makes the goal folder, copies the PDF in as book.pdf and writes GOAL.md.
 // Files that already exist are kept, so you can run it again on the same folder.
-func New(dir, pdf, title string, every int) error {
+func New(dir, pdf, title string, every int, notes string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -35,10 +35,17 @@ func New(dir, pdf, title string, every int) error {
 		}
 	}
 	file := filepath.Join(dir, "GOAL.md")
-	if _, err := os.Stat(file); err == nil {
-		return nil
+	notes = strings.TrimSpace(notes)
+	if old, err := os.ReadFile(file); err == nil { // keep your rules; add new notes at the end
+		if notes == "" || strings.Contains(string(old), notes) {
+			return nil
+		}
+		return os.WriteFile(file, []byte(strings.TrimRight(string(old), "\n")+"\n\n"+notes+"\n"), 0o644)
 	}
-	return os.WriteFile(file, []byte(fmt.Sprintf(goalFile, title, every)), 0o644)
+	if notes == "" {
+		notes = "Write here what you want to focus on, what you already know, and anything to skip."
+	}
+	return os.WriteFile(file, []byte(fmt.Sprintf(goalFile, title, every, notes)), 0o644)
 }
 
 // Task is the task for a goal folder. It runs on schedule; see Schedule.
@@ -47,6 +54,24 @@ func Task(dir, title, schedule string) task.Task {
 		Permission: "dontAsk", AllowedTools: Tools, Isolate: false, Start: "new", Schedule: schedule,
 		Catchup: "run_once", Enabled: true, Created: time.Now().Format("2006-01-02")}
 }
+
+// PlanTask is the task that makes the plan of goal goalID with you. It runs when you start it.
+func PlanTask(dir, title, goalID string) task.Task {
+	return task.Task{Title: "Plan · " + title, Kind: "plan", Goal: goalID, Status: "todo", Dir: config.Tilde(dir),
+		Prompt: PlanPrompt, Permission: "dontAsk", AllowedTools: Tools, Isolate: false, Start: "new", Enabled: true,
+		Created: time.Now().Format("2006-01-02")}
+}
+
+// PlanPrompt makes the plan with you, and writes it only after you approve it.
+const PlanPrompt = `You make the reading plan for one book with me. Work only in this folder. Read GOAL.md first, especially my notes for the tutor: they say what I know, what to skip and what to focus on.
+
+1. Read the table of contents of book.pdf, at most 20 pages per read. Split the book into parts of about 15 to 30 pages. Follow the chapters and sections: split a long chapter, merge short ones. Leave out the preface, index and appendices unless my notes say otherwise.
+2. Show me the plan: one line per part, like "03 Functions · pages 45-68", each with one short line on what it covers. Do not write any file yet.
+3. I may ask for changes. Change the plan and show it again. Repeat until I reply "approve" (or "ok", "looks good").
+4. Only then write PLAN.md as a checklist, one line per part, like "- [ ] 03 Functions · pages 45-68". Write progress.md with this front matter: part: <the first part>, status: reading, attempt: 1, last_score: and last_date: left empty.
+5. Say "The plan is ready. The first lesson comes in the next session." Then stop.
+
+Keep every file in Markdown.`
 
 // Schedule is the cron line for one session every `every` days at hh:mm. A week (7) runs on today's weekday.
 func Schedule(every int, at string, today time.Time) (string, error) {
@@ -133,7 +158,7 @@ The tutor reads these rules at the start of every session. Change the numbers as
 
 ## Notes for the tutor
 
-Write here what you want to focus on, what you already know, and anything to skip.
+%s
 `
 
 // Style is added to the system prompt of every goal session, old goals too: replies are read in Discord.
@@ -154,9 +179,9 @@ const Prompt = `You are my tutor for one book. Work only in this folder. Read GO
 
 Use today's date from your context. Keep every file in Markdown. Never delete an old quiz file.
 
-## Step 1: plan (only when PLAN.md does not exist)
+## Step 1: no plan yet (PLAN.md does not exist)
 
-Read the table of contents. Split the book into parts of about 15 to 30 pages. Follow the chapters and sections: split a long chapter, merge short ones. Leave out the preface, index and appendices unless my notes in GOAL.md say otherwise. Write PLAN.md. Show me the plan and ask me to confirm it. Change it as I say. When I say ok, write progress.md with the first part, status reading and attempt 1, then go to step 3.
+The plan is made by its own task ("Plan · <book>"), not here. Say: "There is no plan yet. Finish the plan task first: on the Goals tab press r, then a." Then stop.
 
 ## Step 2: choose today's work (every later session)
 

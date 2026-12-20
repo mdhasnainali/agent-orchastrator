@@ -31,10 +31,10 @@ func TestNewKeepsFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "book")
 	pdf := filepath.Join(t.TempDir(), "in.pdf")
 	os.WriteFile(pdf, []byte("%PDF-1.4"), 0o644)
-	if err := New(dir, "", "Clean Code", 1); err == nil {
+	if err := New(dir, "", "Clean Code", 1, ""); err == nil {
 		t.Fatal("a folder with no book.pdf and no --pdf should fail")
 	}
-	if err := New(dir, pdf, "Clean Code", 2); err != nil {
+	if err := New(dir, pdf, "Clean Code", 2, ""); err != nil {
 		t.Fatal(err)
 	}
 	goalFile, _ := os.ReadFile(filepath.Join(dir, "GOAL.md"))
@@ -42,7 +42,7 @@ func TestNewKeepsFiles(t *testing.T) {
 		t.Errorf("GOAL.md:\n%s", goalFile)
 	}
 	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte("mine"), 0o644)
-	if err := New(dir, "", "Clean Code", 1); err != nil {
+	if err := New(dir, "", "Clean Code", 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "GOAL.md")); string(b) != "mine" {
@@ -76,7 +76,7 @@ func TestReadState(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("# Plan\n- [x] 01 Intro · pages 1-20\n- [ ] 02 Names · pages 21-40\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "progress.md"), []byte("---\npart: 02 Names\nstatus: failed\nattempt: 2\nlast_score: 65\nlast_date: 2026-12-19\n---\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "LOG.md"), []byte("2026-12-18 · 01 · attempt 1 · 90% · PASS\n\n2026-12-19 · 02 · attempt 1 · 65% · FAIL\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte(fmt.Sprintf(goalFile, "Book", 1)), 0o644)
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte(fmt.Sprintf(goalFile, "Book", 1, "notes")), 0o644)
 	st := Read(dir)
 	if len(st.Parts) != 2 || st.Passed != 1 || st.Part != "02 Names" || st.Status != "failed" || st.Score != "65" || st.Attempt != "2" {
 		t.Fatalf("state: %+v", st)
@@ -116,5 +116,21 @@ func TestNotes(t *testing.T) {
 		"03-functions|Quiz 2026-12-20 · try 2|85%|PASS", "03-functions|Weak points||"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("notes:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Instructions go under the tutor notes of a new GOAL.md, and are added once to an existing one.
+func TestNewWritesNotes(t *testing.T) {
+	dir, pdf := t.TempDir(), filepath.Join(t.TempDir(), "b.pdf")
+	os.WriteFile(pdf, []byte("%PDF"), 0o644)
+	if err := New(dir, pdf, "DDIA", 1, "Skip chapter 1."); err != nil {
+		t.Fatal(err)
+	}
+	New(dir, "", "DDIA", 1, "Focus on replication.")
+	New(dir, "", "DDIA", 1, "Focus on replication.")
+	data, _ := os.ReadFile(filepath.Join(dir, "GOAL.md"))
+	text := string(data)
+	if !strings.Contains(text, "## Notes for the tutor\n\nSkip chapter 1.") || strings.Count(text, "Focus on replication.") != 1 || strings.Contains(text, "Write here what") {
+		t.Fatalf("GOAL.md:\n%s", text)
 	}
 }

@@ -18,6 +18,7 @@ import (
 func goalCmd() *cobra.Command {
 	var pdf, title, at, model, effort string
 	var every int
+	var notes string
 	newCmd := &cobra.Command{Use: "new <folder>", Short: "Make a book goal: a folder with the PDF and a task that teaches and quizzes you",
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
@@ -41,7 +42,7 @@ func goalCmd() *cobra.Command {
 			if _, err := form.Validate(r.Cfg, t); err != nil {
 				return err
 			}
-			if err := goal.New(dir, config.ExpandHome(pdf), title, every); err != nil {
+			if err := goal.New(dir, config.ExpandHome(pdf), title, every, notes); err != nil {
 				return err
 			}
 			if err := r.Store.Save(&t); err != nil {
@@ -49,7 +50,15 @@ func goalCmd() *cobra.Command {
 			}
 			fmt.Printf("Made %s %q in %s. It runs on %q.\n", t.ID, title, config.Tilde(dir), schedule)
 			fmt.Printf("Edit %s to change the rules.\n", config.Tilde(filepath.Join(dir, "GOAL.md")))
-			fmt.Printf("Start now to make the plan: orch task run %s, then orch task open %s\n", t.ID, t.ID)
+			if goal.Read(dir).Planned {
+				return nil
+			}
+			p := goal.PlanTask(dir, title, t.ID)
+			p.Model, p.Effort = model, effort
+			if err := r.Store.Save(&p); err != nil {
+				return err
+			}
+			fmt.Printf("Made the plan task %s. Start it, then answer it until you approve the plan: orch task run %s, then orch task open %s\n", p.ID, p.ID, p.ID)
 			return nil
 		}}
 	newCmd.Flags().StringVar(&pdf, "pdf", "", "the book PDF; it is copied into the folder as book.pdf")
@@ -58,6 +67,7 @@ func goalCmd() *cobra.Command {
 	newCmd.Flags().StringVar(&at, "at", "08:00", "time of the session, hh:mm")
 	newCmd.Flags().StringVar(&model, "model", "", "Claude model (default: Claude Code's own)")
 	newCmd.Flags().StringVar(&effort, "effort", "", "effort level (default: Claude Code's own)")
+	newCmd.Flags().StringVar(&notes, "notes", "", "instructions for the tutor and the plan, like \"skip chapter 1, focus on replication\"; saved in GOAL.md")
 	cmd := &cobra.Command{Use: "goal", Short: "Book goals: read a part, take a quiz, move on when you pass (also the Goals tab, key 5)"}
 	cmd.AddCommand(newCmd,
 		&cobra.Command{Use: "ls", Short: "List goals with their progress", Args: cobra.NoArgs, RunE: listGoals},

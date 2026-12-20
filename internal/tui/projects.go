@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -51,6 +52,8 @@ type projEdit struct {
 	save     func() tea.Cmd
 	cur      string // a field id, or idSave / idCancel
 	inputs   map[string]*lineInput
+	area     textarea.Model // the one many-line field (a goal's instructions)
+	areaW    int
 	armed    bool     // esc was pressed once with unsaved changes
 	err      string   // the problem found by the last Save
 	steps    []string // repos still to set up (clone, worktrunk, claude) before the project is saved
@@ -486,16 +489,34 @@ func (a *App) projectEditKey(m tea.KeyPressMsg) tea.Cmd {
 			in.key(m)
 			pe.ed.Set(fl.ID, in.String())
 		}
+	case form.Area:
+		pe.area.Focus() // keys can come before the next draw focuses it
+		li := pe.area.LineInfo()
+		switch {
+		case s == "up" && pe.area.Line() == 0 && li.RowOffset == 0:
+			pe.move(-1)
+		case s == "down" && pe.area.Line() == pe.area.LineCount()-1 && li.RowOffset >= li.Height-1:
+			pe.move(1)
+		default:
+			var cmd tea.Cmd
+			pe.area, cmd = pe.area.Update(m)
+			pe.ed.Set(fl.ID, pe.area.Value())
+			return cmd
+		}
 	}
 	return nil
 }
 
 func (a *App) projectPaste(text string) {
 	pe := a.pe
-	if fl, ok := pe.field(pe.cur); ok && fl.Kind == form.Text {
+	switch fl, ok := pe.field(pe.cur); {
+	case ok && fl.Kind == form.Text:
 		in := pe.input(fl.ID)
 		in.insert(text)
 		pe.ed.Set(fl.ID, in.String())
+	case ok && fl.Kind == form.Area:
+		pe.area.InsertString(text)
+		pe.ed.Set(fl.ID, pe.area.Value())
 	}
 }
 
@@ -669,6 +690,29 @@ func (a *App) projectLines(cw int) (lines []string, focus int) {
 			lines = append(lines, mark+lab+" "+a.choiceLine(fl.Opts, i, vw, focused))
 		case form.Text:
 			lines = append(lines, mark+lab+" "+a.inputBox(pe.input(fl.ID), fl.Placeholder, vw, focused))
+		case form.Area:
+			if pe.areaW != vw-2 {
+				pe.area.SetWidth(vw - 2)
+				pe.area.SetHeight(4)
+				pe.areaW = vw - 2
+			}
+			pe.area.Placeholder = fl.Placeholder
+			if focused {
+				pe.area.Focus()
+			} else {
+				pe.area.Blur()
+			}
+			gut := a.p.Fg(a.p.T.Border).Render("▎ ")
+			if focused {
+				gut = a.p.Fg(a.p.T.BorderFocus).Render("▎ ")
+			}
+			for n, l := range strings.Split(pe.area.View(), "\n") {
+				if n == 0 {
+					lines = append(lines, mark+lab+" "+gut+ui.Fit(l, vw-2))
+				} else {
+					lines = append(lines, pad+gut+ui.Fit(l, vw-2))
+				}
+			}
 		case form.Action:
 			button := a.p.Muted("[ " + fl.Label + " ]")
 			if focused {

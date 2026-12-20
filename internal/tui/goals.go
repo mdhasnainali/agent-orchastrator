@@ -160,6 +160,9 @@ func (a *App) goalDetail(i, w int) []string {
 		sessions += " · next " + a.when(next)
 	}
 	now := "no plan yet: press r, then a, to make it with Claude"
+	if p, ok := a.planOf(t); ok && p.Status != "done" {
+		now = fmt.Sprintf("no plan yet: %s makes it with you. Press r to start it, a to answer; approve it to finish.", p.ID)
+	}
 	if st.Planned {
 		now = fmt.Sprintf("%d of %d parts passed", st.Passed, len(st.Parts))
 		if st.Part != "" {
@@ -244,6 +247,9 @@ func (a *App) goalKey(m tea.KeyPressMsg) tea.Cmd {
 		}
 		return a.attach(i, s)
 	case is("run"):
+		if p, ok := a.planOf(t); ok && p.Status != "done" { // lessons wait for the plan
+			t = p
+		}
 		return tea.Batch(a.setToast("Starting "+t.ID+"…"), a.runGoal(t, ""))
 	case is("pause"):
 		return a.act("", func() (string, error) {
@@ -272,8 +278,8 @@ func (a *App) openGoalEditor() tea.Cmd {
 		return a.setToast("Goals need the real app.")
 	}
 	g := form.NewGoal(a.cfg())
-	a.pe, a.mode = &projEdit{ed: g, g: g, title: "New goal", noun: "goal", save: a.goalSave, cur: "title", inputs: map[string]*lineInput{},
-		sections: map[string]string{"title": "Goal", "every": "Sessions", "model_family": "Model", "plan": "Start"}}, mProject
+	a.pe, a.mode = &projEdit{ed: g, g: g, title: "New goal", noun: "goal", save: a.goalSave, cur: "title", inputs: map[string]*lineInput{}, area: newArea(a),
+		sections: map[string]string{"title": "Goal", "notes": "Instructions", "every": "Sessions", "model_family": "Model", "plan": "Start"}}, mProject
 	return nil
 }
 
@@ -305,18 +311,36 @@ func (a *App) goalSave() tea.Cmd {
 	a.mode, a.pe = mMain, nil
 	a.goTab(tabGoals)
 	made := func() tea.Msg {
-		if err := goal.New(g.Dir, g.PDF, g.Title, g.Every); err != nil {
+		if err := goal.New(g.Dir, g.PDF, g.Title, g.Every, g.Notes); err != nil {
 			return actionMsg{err: err}
 		}
 		if err := R.Store.Save(&t); err != nil {
 			return actionMsg{err: err}
 		}
-		if !g.PlanNow {
+		if goal.Read(g.Dir).Planned { // a folder that already has a plan needs no plan task
 			return actionMsg{toast: fmt.Sprintf("Made %s · %s. Sessions run %s.", t.ID, t.Title, goal.Describe(schedule))}
 		}
-		return a.runGoal(t, "Made "+t.ID+". ")()
+		p := goal.PlanTask(g.Dir, g.Title, t.ID)
+		p.Model, p.Effort = t.Model, t.Effort
+		if err := R.Store.Save(&p); err != nil {
+			return actionMsg{err: err}
+		}
+		if !g.PlanNow {
+			return actionMsg{toast: fmt.Sprintf("Made %s · %s and its plan task %s. Press r to start the plan.", t.ID, t.Title, p.ID)}
+		}
+		return a.runGoal(p, fmt.Sprintf("Made %s and its plan task %s. ", t.ID, p.ID))()
 	}
 	return tea.Batch(a.setToast("Making "+g.Title+"…"), made)
+}
+
+// planOf is the plan task of goal t, if it has one.
+func (a *App) planOf(t task.Task) (task.Task, bool) {
+	for _, p := range a.src {
+		if p.Kind == "plan" && p.Goal == t.ID {
+			return p, true
+		}
+	}
+	return task.Task{}, false
 }
 
 // runGoal starts a session of goal t. When Claude does not trust the folder yet, it asks to fix that first.

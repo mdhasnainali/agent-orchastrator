@@ -8,7 +8,7 @@ A goal is one folder and one task. The folder holds the book and every file the 
 
 ### Make one
 
-In the app: press `5` for the Goals tab, then `n`. The form asks for a title, a folder, the book PDF, how often, the time and the model. It checks the folder and the PDF as you type. "Plan now" starts the first session when you save.
+In the app: press `5` for the Goals tab, then `n`. The form asks for a title, a folder, the book PDF, your instructions (optional, many lines: what you know, what to skip, what to focus on), how often, the time and the model. The instructions go into `GOAL.md` under "Notes for the tutor", so the plan session and every later session follow them; change them there later with `g`. It checks the folder and the PDF as you type. "Plan now" starts the first session when you save.
 
 From the terminal:
 
@@ -61,9 +61,9 @@ The same from the terminal: `orch goal ls`, `orch goal pause T12`, `orch goal re
 
 ### How a session works
 
-The full rules are the task prompt, `goal.Prompt` in `internal/goal/goal.go`. In short:
+The full rules are the task prompts, `goal.PlanPrompt` and `goal.Prompt` in `internal/goal/goal.go`. In short:
 
-1. **First session.** Claude reads the table of contents and splits the book into parts of 15 to 30 pages. It writes `PLAN.md` and waits until you say `ok`.
+1. **Plan.** Making a goal also makes a second task, `Plan · <book>` (kind `plan`, no schedule), shown on the Tasks tab. It reads the table of contents and your instructions, and proposes parts of 15 to 30 pages. You ask for changes until you reply `approve`; only then does it write `PLAN.md` and `progress.md`. As soon as `PLAN.md` exists, orch marks the plan task done. Its messages go to a thread in the goal's Discord channel. On the Goals tab, `r` starts the plan task while the plan is not done, and the goal's sessions after that. A goal session that finds no `PLAN.md` only says so and stops. Goals made before this change plan inside their first session.
 2. **Every later session.** Claude reads `progress.md`. After a pass, a new part opens only when the "New part every" days have gone by. After a fail, the session re-teaches the weak points and gives a new quiz.
 3. **Lesson.** Claude writes `lesson.md` with the page range and key questions, not a summary. You read the pages, then reply `ready`.
 4. **Quiz.** 20 questions in batches of 5. During the quiz there are no grades or hints. After the last answer, Claude grades all answers in one pass and shows the score, PASS or FAIL, and what you missed. It writes the quiz file, `LOG.md` and the status. That result is final. The next session only reads the status.

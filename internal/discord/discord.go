@@ -83,8 +83,12 @@ func Route(cfg config.Config, t task.Task, r *task.Run) To {
 	d := cfg.Discord
 	to := To{Channel: d.DefaultChannel, Thread: t.ID, ThreadName: t.ID + " · " + t.Title, Task: t.ID}
 	switch p, ok := cfg.Projects[t.Project]; {
-	case t.Kind == "goal" && d.GuildID != "":
-		to = To{Guild: d.GuildID, Own: "goal:" + t.ID, Name: task.Slug(t.Title), Task: t.ID}
+	case t.Tutor() && d.GuildID != "": // a plan shares its goal's channel
+		id, title := t.ID, t.Title
+		if t.Kind == "plan" && t.Goal != "" {
+			id, title = t.Goal, strings.TrimPrefix(title, "Plan · ")
+		}
+		to = To{Guild: d.GuildID, Own: "goal:" + id, Name: task.Slug(title), Task: t.ID}
 		if r != nil && r.SessionID != "" {
 			at, _ := time.Parse(time.RFC3339, r.At)
 			to.Thread, to.Session = t.ID+"/"+r.SessionID, r.SessionID
