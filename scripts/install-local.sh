@@ -13,6 +13,7 @@ mkdir -p "$bin_dir"
 go build -trimpath -ldflags "-X main.version=$version" -o "$bin_dir/.orch.new" ./cmd/orch
 mv "$bin_dir/.orch.new" "$bin_dir/orch" # a rename, so a running orch keeps its old file
 echo "Installed orch $version to $bin_dir/orch"
+"$bin_dir/orch" config init
 
 restarted=no
 # KillMode=process (Linux) and launchd's own restart stop only the scheduler, never your Claude sessions.

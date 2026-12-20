@@ -51,6 +51,8 @@ In a task, `repos: [be, fe]` starts one session per repo. The lead repo gets the
 
 Open `claude` once in each project folder and accept the trust question. Without this, `claude --bg` stops with `Workspace not trusted`.
 
+The install scripts write a starter `config.yaml` with the defaults and a short note on each setting. Run `orch config init` to write it yourself; it never overwrites a file. `orch config` prints where the file is.
+
 Other settings you may change (all are optional):
 
 | Setting | Default | Meaning |

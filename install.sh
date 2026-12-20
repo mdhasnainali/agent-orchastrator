@@ -58,6 +58,7 @@ main() {
 	mv "$tmp/orch" "$bin_dir/orch"
 	chmod 755 "$bin_dir/orch"
 	echo "Installed $("$bin_dir/orch" --version) to $bin_dir/orch"
+	"$bin_dir/orch" config init 2>/dev/null || true # releases before v0.3.0 have no config init
 
 	case ":$PATH:" in
 	*":$bin_dir:"*) ;;

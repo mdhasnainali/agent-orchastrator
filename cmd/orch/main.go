@@ -84,6 +84,7 @@ func root() *cobra.Command {
 		daemonCmd(),
 		templateCmd(),
 		goalCmd(),
+		configCmd(),
 		discordCmd(),
 		updateCmd(),
 		&cobra.Command{Use: "doctor", Short: "Check the setup", Args: cobra.NoArgs, RunE: doctor},
@@ -119,6 +120,25 @@ func openTUI(open *task.Task, only bool) error {
 }
 
 var done string // the result line of `orch task new`, printed after the screen closes
+
+func configCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "config", Short: "Show where config.yaml is", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error { fmt.Println(config.Path()); return nil }}
+	cmd.AddCommand(&cobra.Command{Use: "init", Short: "Write a config.yaml with the defaults and a note on each setting (never overwrites)",
+		Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+			made, err := config.Init()
+			switch {
+			case err != nil:
+				return err
+			case made:
+				fmt.Println("Wrote", config.Path())
+			default:
+				fmt.Println("Kept your", config.Path(), "(it already exists)")
+			}
+			return nil
+		}})
+	return cmd
+}
 
 func templateCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "template", Short: "List saved prompts", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
