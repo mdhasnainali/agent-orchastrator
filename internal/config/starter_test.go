@@ -45,7 +45,7 @@ func TestSaveProjectIntoStarter(t *testing.T) {
 	if _, ok := cfg.Projects["shop"]; err != nil || !ok || cfg.MaxLiveSessions != 3 {
 		t.Fatalf("err=%v projects=%v", err, cfg.Projects)
 	}
-	if data, _ := os.ReadFile(Path()); !strings.Contains(string(data), "# Sessions that may work or wait") {
+	if data, _ := os.ReadFile(Path()); !strings.Contains(string(data), "# orch's own sessions that may work") {
 		t.Fatalf("the notes are gone:\n%s", data)
 	}
 }

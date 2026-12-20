@@ -119,12 +119,9 @@ func (d *Daemon) Tick() {
 		return
 	}
 	state := map[string]string{}
-	live := 0
+	live := d.R.Working(agents)
 	for _, s := range agents {
 		state[s.SessionID] = s.State
-		if isLive(s) {
-			live++
-		}
 	}
 	d.notifyChanges(tasks, state)
 	d.switchOffFailing(tasks, state)
@@ -147,10 +144,10 @@ func (d *Daemon) Tick() {
 			continue
 		}
 		if max := d.R.Cfg.MaxLiveSessions; max > 0 && live >= max {
-			d.Log("%s is due, waiting: %d live sessions", t.ID, live)
+			d.Log("%s is due, waiting: %d orch sessions working", t.ID, live)
 			if !d.waiting[t.ID] {
 				d.waiting[t.ID] = true
-				msg := fmt.Sprintf("%s waits: %d sessions are live (max_live_sessions)", t.Title, live)
+				msg := fmt.Sprintf("%s waits: %d orch sessions are working (max_live_sessions)", t.Title, live)
 				d.Notify("orch · "+t.ID, msg)
 				d.post(t, nil, msg)
 			}

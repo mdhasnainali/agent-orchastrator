@@ -102,6 +102,26 @@ func (r Runner) Spec(t task.Task, n int, base string) claudecli.Spec {
 
 func live(s claudecli.Session) bool { return s.State == "working" || s.State == "blocked" }
 
+// Working counts orch's own sessions that work now: max_live_sessions limits these. A session that waits
+// for you, and a session orch did not start, do not count.
+func (r Runner) Working(sessions []claudecli.Session) int {
+	mine := map[string]bool{}
+	tasks, _, _ := r.Store.List()
+	for _, t := range tasks {
+		runs, _ := r.Store.ReadRuns(t.ID)
+		for _, x := range runs {
+			mine[x.SessionID] = x.SessionID != ""
+		}
+	}
+	n := 0
+	for _, s := range sessions {
+		if s.State == "working" && mine[s.SessionID] {
+			n++
+		}
+	}
+	return n
+}
+
 // Run starts the task as background sessions and records them in the runs file.
 // It returns the line of the lead session (the first repo), which is written last.
 func (r Runner) Run(t task.Task, trigger string) (task.Run, error) {
@@ -148,11 +168,13 @@ func (r Runner) Tweak(t task.Task, picks []Pick, prompt string) (task.Run, error
 	if err != nil {
 		return task.Run{}, err
 	}
-	n, busy := 0, map[string]bool{}
+	n, busy, waiting := r.Working(sessions), map[string]bool{}, map[string]string{}
 	for _, s := range sessions {
-		if live(s) {
-			n++
+		switch s.State {
+		case "working":
 			busy[s.SessionID] = true
+		case "blocked":
+			waiting[s.SessionID] = s.ID // it waits for this message: stop it, then resume it with the message
 		}
 	}
 	run := r.Store.NextRun(t.ID)
@@ -174,7 +196,7 @@ func (r Runner) Tweak(t task.Task, picks []Pick, prompt string) (task.Run, error
 		targets[i] = target{Repo: x.Repo, Dir: x.Dir, Name: name}
 	}
 	if r.Cfg.MaxLiveSessions > 0 && n+len(picks) > r.Cfg.MaxLiveSessions {
-		return task.Run{}, fmt.Errorf("%d sessions are already working or blocked and this tweak needs %d more (max_live_sessions = %d)", n, len(picks), r.Cfg.MaxLiveSessions)
+		return task.Run{}, fmt.Errorf("%d orch sessions are already working and this tweak needs %d more (max_live_sessions = %d)", n, len(picks), r.Cfg.MaxLiveSessions)
 	}
 	lead := t
 	lead.Prompt = prompt
@@ -195,6 +217,11 @@ func (r Runner) Tweak(t task.Task, picks []Pick, prompt string) (task.Run, error
 		spec.Start, spec.BaseSession = "new", "" // not the task's own start: or base_session:
 		if p.How == "continue" {
 			spec.Start, spec.BaseSession = "resume", p.Session
+			if id := waiting[p.Session]; id != "" {
+				if err := r.Claude.Stop(id); err != nil {
+					return task.Run{}, fmt.Errorf("tweak: stop the waiting session before resuming it: %w", err)
+				}
+			}
 		}
 		if x.Repo != "" {
 			spec.Isolate = false // a project session's folder is its worktree, or a folder that has none
@@ -229,7 +256,6 @@ func freshPrompt(t task.Task, tweak string) string {
 	return taskContext(t) + "Look at what is there first. Then do this:\n\n" + tweak
 }
 
-// SetStatus writes the status of a task. It reads the file again, so changes made since are kept.
 // FinishPlans marks a plan task done once its goal folder has a PLAN.md: you approved the plan.
 func (r Runner) FinishPlans(tasks []task.Task) {
 	for i, t := range tasks {
@@ -241,6 +267,7 @@ func (r Runner) FinishPlans(tasks []task.Task) {
 	}
 }
 
+// SetStatus writes the status of a task. It reads the file again, so changes made since are kept.
 func (r Runner) SetStatus(id, status string) error {
 	t, err := r.Store.Get(id)
 	if err != nil || t.Status == status {
@@ -276,17 +303,14 @@ func (r Runner) launch(t task.Task, trigger, fork string) (task.Run, error) {
 	if resuming {
 		targets = targets[:1] // a resume or a fork is one session
 	}
-	n := 0
+	n := r.Working(sessions)
 	for _, s := range sessions {
-		if live(s) {
-			n++
-		}
 		if s.SessionID == base && live(s) && t.Start == "resume" {
 			return task.Run{}, errors.New("the base session is still working; use start: fork or wait")
 		}
 	}
 	if r.Cfg.MaxLiveSessions > 0 && n+len(targets) > r.Cfg.MaxLiveSessions {
-		return task.Run{}, fmt.Errorf("%d sessions are already working or blocked and this run needs %d more (max_live_sessions = %d)", n, len(targets), r.Cfg.MaxLiveSessions)
+		return task.Run{}, fmt.Errorf("%d orch sessions are already working and this run needs %d more (max_live_sessions = %d)", n, len(targets), r.Cfg.MaxLiveSessions)
 	}
 	run := r.Store.NextRun(t.ID)
 	if resuming {

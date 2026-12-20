@@ -24,7 +24,7 @@ func Init() (made bool, err error) {
 const Starter = `# orch settings. Every setting is optional: a missing one uses the default shown here.
 # Full list: docs/07-user-manual.md. Lines that start with # are off; remove the # to use them.
 
-# Sessions that may work or wait at the same time. orch refuses to start more.
+# orch's own sessions that may work at the same time. Ones waiting for you, and other Claude sessions, do not count.
 max_live_sessions: 3
 
 # Days to keep finished sessions of scheduled tasks in Claude's list. The chats stay. 0 turns this off.
@@ -36,7 +36,7 @@ optimizer_model: sonnet
 # Show bypassPermissions in the task form. Use it only in a sandbox.
 allow_bypass_permissions: false
 
-# Where task files live. Default: ~/.local/share/orch/tasks
+# Where task and goal files live.
 # tasks_dir: ~/.config/orch/tasks
 
 # Full path to claude. Empty: find it on PATH.

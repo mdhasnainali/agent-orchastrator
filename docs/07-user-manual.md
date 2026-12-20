@@ -58,7 +58,7 @@ Other settings you may change (all are optional):
 | Setting | Default | Meaning |
 |---|---|---|
 | `tasks_dir` | `~/.config/orch/tasks` | Where task and goal files live. Before v0.5 they were in `~/.local/share/orch/tasks`; orch moves them once, by itself. |
-| `max_live_sessions` | 3 | `orch run` refuses to start when this many sessions are working or blocked. |
+| `max_live_sessions` | 3 | `orch run` refuses to start when this many of orch's own sessions are working. Sessions that wait for you, and Claude sessions orch did not start, do not count. |
 | `models` | `fable`, `opus`, `sonnet`, `haiku`, `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` | Models in the form. An alias (`opus`) always means the newest model of that family. A full name (`claude-opus-4-8`) is one fixed version. Add older versions here as full names. "Other…" is always there. |
 | `allow_bypass_permissions` | false | Shows `bypassPermissions` in the form. |
 | `claude_path` | empty | Full path to `claude`. Empty means find it on `PATH`. |
@@ -146,7 +146,7 @@ Next to it is `T1.runs.jsonl`. One line per run. It holds ids, never chat text. 
 |---|---|
 | `Workspace not trusted` | Run `claude` once in that project folder. Accept the question. |
 | `project "x" is not in config.yaml` | Add the project to `config.yaml`, or edit the task. |
-| `N sessions are already working or blocked` | Wait, or stop one with `orch stop`. Or raise `max_live_sessions`. |
+| `N orch sessions are already working` | Wait, or stop one with `orch stop`. Or raise `max_live_sessions`. |
 | `the base session is still working` | The task has `start: resume`. Use `fork` or wait. |
 | `session started, but it is not in claude agents --json` | The session exists but `orch` could not find it. Run `orch ls` to check. The `claude` output may have changed. |
 | `no task "T9"` | Check `orch task ls`. |

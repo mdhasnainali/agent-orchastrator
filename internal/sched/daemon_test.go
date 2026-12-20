@@ -73,12 +73,26 @@ func TestStartsOncePerMinute(t *testing.T) {
 	}
 }
 
+// busyOrch adds a task whose session x already runs, so it takes a slot.
+func busyOrch(t *testing.T, e *env) {
+	other := e.add(t, task.Task{Title: "Busy", Schedule: "0 0 1 1 *"})
+	e.d.R.Store.AppendRun(other.ID, task.Run{At: time.Now().Add(-time.Hour).Format(time.RFC3339), Run: 1, Trigger: "manual", SessionID: "x", ShortID: "a"})
+}
+
+// Only orch's own working sessions take a slot: waiting ones and other Claude sessions do not.
 func TestLiveCapWaits(t *testing.T) {
-	e := setup(t, `[{"id":"a","sessionId":"x","state":"working"}]`, 1)
+	e := setup(t, `[{"id":"a","sessionId":"x","state":"working"},{"id":"b","sessionId":"y","state":"working"},{"id":"c","sessionId":"z","state":"blocked"}]`, 1)
+	busyOrch(t, e)
 	tk := e.add(t, task.Task{Title: "Waits", Schedule: "* * * * *"})
 	e.d.Tick()
 	if runs, _ := e.d.R.Store.ReadRuns(tk.ID); len(runs) != 0 {
 		t.Fatalf("started over the cap: %+v", runs)
+	}
+	free := setup(t, `[{"id":"b","sessionId":"y","state":"working"},{"id":"c","sessionId":"z","state":"blocked"}]`, 1)
+	tk = free.add(t, task.Task{Title: "Starts", Schedule: "* * * * *"})
+	free.d.Tick()
+	if runs, _ := free.d.R.Store.ReadRuns(tk.ID); len(runs) != 1 {
+		t.Fatalf("a session orch did not start, or one that waits, must not block a run: %+v", runs)
 	}
 }
 
@@ -114,7 +128,8 @@ func TestTwoFailuresTurnScheduleOff(t *testing.T) {
 
 // A due task that finds every slot taken tells you once, and leaves a skipped line when its time has passed.
 func TestLiveCapTellsAndSkips(t *testing.T) {
-	e := setup(t, `[{"id":"a","sessionId":"x","state":"blocked"}]`, 1)
+	e := setup(t, `[{"id":"a","sessionId":"x","state":"working"}]`, 1)
+	busyOrch(t, e)
 	tk := e.add(t, task.Task{Title: "Waits", Schedule: "* * * * *"})
 	e.d.Tick()
 	e.d.Tick()

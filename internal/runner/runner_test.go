@@ -216,3 +216,29 @@ func TestRunCloneLayoutOnPlainFolder(t *testing.T) {
 		t.Fatalf("a plain folder with layout clone must run in place: %v", err)
 	}
 }
+
+// Answering a session that waits for you stops it, then resumes the same chat with the answer.
+func TestTweakAnswersWaitingSession(t *testing.T) {
+	dir, folder := t.TempDir(), t.TempDir()
+	fake := filepath.Join(dir, "claude")
+	os.WriteFile(fake, []byte(`#!/bin/sh
+case "$1" in
+  agents) echo '[{"id":"w1","sessionId":"sid-1","state":"blocked"}]' ;;
+  stop) echo "stop $2" >> "$FAKE_DIR/args" ;;
+  --resume) echo "resume $2" >> "$FAKE_DIR/args" ;;
+  *) exit 1 ;;
+esac
+`), 0o755)
+	t.Setenv("FAKE_DIR", dir)
+	cfg := config.Config{TasksDir: filepath.Join(dir, "tasks"), MaxLiveSessions: 1}
+	r := Runner{Cfg: cfg, Store: task.Store{Dir: cfg.TasksDir}, Claude: claudecli.Client{Path: fake}}
+	tk := task.Task{Title: "Quiz", Dir: folder, Prompt: "p", Isolate: false}
+	r.Store.Save(&tk)
+	r.Store.AppendRun(tk.ID, task.Run{Run: 1, SessionID: "sid-1", ShortID: "w1", Name: "T1-quiz-r1", Dir: folder})
+	if _, err := r.Tweak(tk, []Pick{{Session: "sid-1", How: "continue"}}, "Q1: b"); err != nil {
+		t.Fatal(err)
+	}
+	if args, _ := os.ReadFile(filepath.Join(dir, "args")); string(args) != "stop w1\nresume sid-1\n" {
+		t.Fatalf("calls:\n%s", args)
+	}
+}
