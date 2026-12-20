@@ -442,7 +442,8 @@ func (a *App) askDelete(t int) tea.Cmd {
 		src = a.src[t]
 	}
 	lines := []string{a.p.Strong(fmt.Sprintf("Delete %s · %s?", tk.ID, tk.Title)),
-		a.p.Plain("The task file is deleted. Its chats stay in Claude.")}
+		a.p.Plain("The file is marked deleted and hidden; it stays on disk."),
+		a.p.Plain("Its chats stay in Claude. A goal's folder and notes stay.")}
 	if n := liveCount(tk); n > 0 {
 		lines = append(lines, a.p.Fg(a.p.T.Warn).Render(fmt.Sprintf("%d session(s) of it still run. They keep running.", n)))
 	}

@@ -76,7 +76,7 @@ func SaveProject(old, name string, p Project) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if name != old && keyIndex(projects, name) >= 0 {
+	if i := keyIndex(projects, name); name != old && i >= 0 && !deleted(projects.Content[i+1]) {
 		return "", fmt.Errorf("a project called %s already exists", name)
 	}
 	if i := keyIndex(projects, old); old != "" && i >= 0 && name != old {
@@ -90,18 +90,30 @@ func SaveProject(old, name string, p Project) (string, error) {
 	return name, writeDoc(doc)
 }
 
-// DeleteProject removes a project from config.yaml. The repo folders are not touched.
+// DeleteProject marks a project deleted in config.yaml: it is hidden, and the entry stays. Remove the
+// deleted line to get it back. The repo folders are not touched.
 func DeleteProject(name string) error {
 	doc, projects, err := readProjects()
 	if err != nil {
 		return err
 	}
 	i := keyIndex(projects, name)
-	if i < 0 {
+	if i < 0 || deleted(projects.Content[i+1]) {
 		return fmt.Errorf("project %q is not in %s", name, Path())
 	}
-	projects.Content = append(projects.Content[:i], projects.Content[i+2:]...)
+	body := projects.Content[i+1]
+	if body.Kind != yaml.MappingNode {
+		return fmt.Errorf("project %q in %s is not a mapping", name, Path())
+	}
+	body.Content = append(body.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "deleted"},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
 	return writeDoc(doc)
+}
+
+// deleted reports whether a project node has deleted: true.
+func deleted(body *yaml.Node) bool {
+	i := keyIndex(body, "deleted")
+	return i >= 0 && body.Content[i+1].Value == "true"
 }
 
 // keyIndex is the position of key in a mapping node, or -1. The value is at the next position.

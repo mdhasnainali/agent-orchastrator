@@ -37,7 +37,7 @@ optimizer_model: sonnet
 allow_bypass_permissions: false
 
 # Where task files live. Default: ~/.local/share/orch/tasks
-# tasks_dir: ~/.local/share/orch/tasks
+# tasks_dir: ~/.config/orch/tasks
 
 # Full path to claude. Empty: find it on PATH.
 # claude_path: /usr/local/bin/claude

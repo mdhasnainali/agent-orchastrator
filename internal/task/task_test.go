@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -65,5 +66,28 @@ func TestStoreIDsAndRuns(t *testing.T) {
 	s.AppendRun("T1", Run{Trigger: "schedule", Skipped: "busy"})
 	if n := s.NextRun("T1"); n != 2 {
 		t.Errorf("NextRun = %d, want 2", n)
+	}
+}
+
+// Delete marks the file; the task is hidden, the file stays, and its id is not used again.
+func TestDeleteMarks(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	tk := Task{Title: "Book", Prompt: "p"}
+	s.Save(&tk)
+	if err := s.Delete(tk); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(tk.Path)
+	if err != nil || !strings.Contains(string(data), "deleted: ") {
+		t.Fatalf("the file must stay, marked: %q %v", data, err)
+	}
+	if tasks, _, _ := s.List(); len(tasks) != 0 {
+		t.Errorf("a deleted task must be hidden: %+v", tasks)
+	}
+	if _, err := s.Get(tk.ID); err == nil {
+		t.Error("Get must not find a deleted task")
+	}
+	if s.NextID() == tk.ID {
+		t.Error("the id of a deleted task must not be used again")
 	}
 }

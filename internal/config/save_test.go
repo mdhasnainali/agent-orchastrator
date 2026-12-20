@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,37 @@ func TestSaveEditDeleteProject(t *testing.T) {
 	}
 	if cfg, _ = Load(); len(cfg.Projects) != 1 {
 		t.Errorf("delete: %+v", cfg.Projects)
+	}
+	if data, _ := os.ReadFile(Path()); !strings.Contains(string(data), "deleted: true") {
+		t.Errorf("delete must mark the entry, not remove it:\n%s", data)
+	}
+	if DeleteProject("xyz") == nil {
+		t.Error("a deleted project cannot be deleted again")
+	}
+	if _, err := SaveProject("", "xyz", abc); err != nil { // the name is free again
+		t.Fatal(err)
+	}
+	if cfg, _ = Load(); len(cfg.Projects) != 2 {
+		t.Errorf("save over a deleted project: %+v", cfg.Projects)
+	}
+}
+
+// The tasks folder moves once from the data folder to the config folder.
+func TestMoveOldTasks(t *testing.T) {
+	setup(t, "")
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	old := filepath.Join(DataDir(), "tasks")
+	os.MkdirAll(old, 0o755)
+	os.WriteFile(filepath.Join(old, "t1-a.md"), []byte("x"), 0o644)
+	cfg, err := Load()
+	if err != nil || cfg.TasksDir != filepath.Join(ConfigDir(), "tasks") {
+		t.Fatalf("tasks dir %s, %v", cfg.TasksDir, err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.TasksDir, "t1-a.md")); err != nil {
+		t.Fatal("the task file did not move:", err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Error("the old folder must be gone")
 	}
 }
 

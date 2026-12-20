@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -20,6 +21,7 @@ type Task struct {
 	ID           string   `yaml:"id"`
 	Title        string   `yaml:"title"`
 	Kind         string   `yaml:"kind,omitempty"`
+	Deleted      string   `yaml:"deleted,omitempty"` // the date it was deleted; such a file is hidden and never runs
 	Status       string   `yaml:"status,omitempty"`
 	Project      string   `yaml:"project,omitempty"` // empty: no project; the task then needs Dir
 	Repos        []string `yaml:"repos,omitempty"`   // repos of the project; one session each
@@ -135,8 +137,10 @@ func (s Store) List() ([]Task, []Broken, error) {
 		if err == nil {
 			var t Task
 			if t, err = Parse(data); err == nil {
-				t.Path = p
-				tasks = append(tasks, t)
+				if t.Deleted == "" {
+					t.Path = p
+					tasks = append(tasks, t)
+				}
 				continue
 			}
 		}
@@ -210,8 +214,20 @@ func (s Store) Save(t *Task) error {
 	return nil
 }
 
-// Delete removes the task file. The runs file stays, so the id is never used again.
-func (s Store) Delete(t Task) error { return os.Remove(t.Path) }
+// Delete marks the task file deleted (deleted: <date>): it is hidden and never runs, and the file stays.
+// Remove that line to get it back.
+func (s Store) Delete(t Task) error {
+	data, err := os.ReadFile(t.Path)
+	if err != nil {
+		return err
+	}
+	cur, err := Parse(data)
+	if err != nil {
+		return err
+	}
+	cur.Path, cur.Deleted = t.Path, time.Now().Format("2006-01-02")
+	return s.Save(&cur)
+}
 
 // RunsPath is the runs file of a task: T12.runs.jsonl.
 func (s Store) RunsPath(id string) string {

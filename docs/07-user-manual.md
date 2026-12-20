@@ -57,7 +57,7 @@ Other settings you may change (all are optional):
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `tasks_dir` | `~/.local/share/orch/tasks` | Where task files live. |
+| `tasks_dir` | `~/.config/orch/tasks` | Where task and goal files live. Before v0.5 they were in `~/.local/share/orch/tasks`; orch moves them once, by itself. |
 | `max_live_sessions` | 3 | `orch run` refuses to start when this many sessions are working or blocked. |
 | `models` | `fable`, `opus`, `sonnet`, `haiku`, `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` | Models in the form. An alias (`opus`) always means the newest model of that family. A full name (`claude-opus-4-8`) is one fixed version. Add older versions here as full names. "Other…" is always there. |
 | `allow_bypass_permissions` | false | Shows `bypassPermissions` in the form. |
@@ -126,7 +126,7 @@ States you will see: `working`, `blocked` (waiting for you), `done`, `failed`, `
 
 ## 6. The files
 
-A task is one Markdown file, for example `~/.local/share/orch/tasks/t1-fix-flaky-test.md`. The settings are at the top. The prompt is the body. You can edit it by hand in any editor. The format is in `04-implementation-plan.md`, section 4.
+A task is one Markdown file, for example `~/.config/orch/tasks/t1-fix-flaky-test.md`. Deleting a task, goal or project never removes a file: a task gets `deleted: 2026-12-20`, a project in `config.yaml` gets `deleted: true`. It is then hidden and never runs. Remove that line to get it back. The settings are at the top. The prompt is the body. You can edit it by hand in any editor. The format is in `04-implementation-plan.md`, section 4.
 
 Next to it is `T1.runs.jsonl`. One line per run. It holds ids, never chat text. The one exception is a tweak run: its line also keeps the prompt you typed, so you can read every prompt version later. Do not edit it. `orch` uses it to find the sessions of a task.
 

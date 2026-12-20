@@ -27,6 +27,8 @@ type Project struct {
 	Permission string          `yaml:"permission,omitempty"`
 	// DiscordChannel gets this project's task threads; empty uses discord.default_channel.
 	DiscordChannel string `yaml:"discord_channel,omitempty"`
+	// Deleted hides the project everywhere. orch sets it instead of removing the entry.
+	Deleted bool `yaml:"deleted,omitempty"`
 }
 
 // Discord is the bot that posts task news. It is off while TokenFile is empty.
@@ -84,7 +86,7 @@ func ExpandHome(p string) string {
 
 func defaults() Config {
 	return Config{
-		TasksDir:                  filepath.Join(DataDir(), "tasks"),
+		TasksDir:                  filepath.Join(ConfigDir(), "tasks"),
 		MaxLiveSessions:           3,
 		CleanupScheduledAfterDays: 7,
 		OptimizerModel:            "sonnet",
@@ -97,6 +99,7 @@ func Load() (Config, error) {
 	cfg := defaults()
 	data, err := os.ReadFile(Path())
 	if os.IsNotExist(err) {
+		cfg.TasksDir = moveOldTasks(cfg.TasksDir)
 		return cfg, nil
 	}
 	if err != nil {
@@ -105,12 +108,36 @@ func Load() (Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return cfg, err
 	}
-	cfg.TasksDir = ExpandHome(cfg.TasksDir)
+	cfg.TasksDir = moveOldTasks(ExpandHome(cfg.TasksDir))
+	for k, p := range cfg.Projects {
+		if p.Deleted {
+			delete(cfg.Projects, k)
+		}
+	}
 	cfg.Discord.TokenFile = ExpandHome(cfg.Discord.TokenFile)
 	for k, p := range cfg.Projects {
 		cfg.Projects[k] = p.normalized(ExpandHome)
 	}
 	return cfg, nil
+}
+
+// moveOldTasks moves the tasks folder from the data folder (before v0.5) to the config folder, once.
+// It returns the folder to use: the old one when the move fails, or when tasks_dir points elsewhere.
+func moveOldTasks(dir string) string {
+	old := filepath.Join(DataDir(), "tasks")
+	if dir != filepath.Join(ConfigDir(), "tasks") {
+		return dir
+	}
+	if _, err := os.Stat(old); err != nil {
+		return dir
+	}
+	if _, err := os.Stat(dir); err == nil {
+		return dir // both exist: never mix them; the new one wins
+	}
+	if os.MkdirAll(filepath.Dir(dir), 0o755) != nil || os.Rename(old, dir) != nil {
+		return old
+	}
+	return dir
 }
 
 // Tilde is the reverse of ExpandHome: the home folder at the start of p becomes ~.

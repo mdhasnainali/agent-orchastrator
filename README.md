@@ -235,7 +235,7 @@ flowchart LR
     Orch -->|claude agents --json<br>claude logs| Claude
 ```
 
-- A task is one Markdown file in `~/.local/share/orch/tasks/`. The settings are at the top, the prompt is the body. You can edit it in any editor.
+- A task is one Markdown file in `~/.config/orch/tasks/`, next to `config.yaml`, so one folder holds projects, goals and tasks. The settings are at the top, the prompt is the body. You can edit it in any editor. Deleting marks the file `deleted: <date>` and hides it; the file stays.
 - Next to it, a `.runs.jsonl` file lists the session ids of each run. It holds ids, never chat text.
 - `orch` starts every run as `claude --bg`, and reads the state from `claude agents --json` every 2 seconds.
 - The daemon wakes every 30 seconds and starts due runs. Only one daemon runs at a time.
