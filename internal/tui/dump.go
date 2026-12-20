@@ -29,7 +29,7 @@ var views = map[string][]string{
 	"form": {"n"}, "form-filled": {"n", "F", "i", "x", " ", "f", "l", "a", "k", "y", "tab", "T", "h", "e", " ", "t", "e", "s", "t", " ", "f", "a", "i", "l", "s", "tab"},
 	"form-schedule": {"n", "t", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "right", "right", "right", "tab", "right", "tab", "tab"}, "form-edit": {"3", "e"}, "help": {"?"}, "palette": {"ctrl+p", "r"}, "confirm": {"v", "x"},
 	"home-list": {"v"}, "board-review": {"l", "l"}, "tweak": {"l", "c", "a", "d", "d", " ", "a", " ", "t", "e", "s", "t", "shift+tab"}, "tweak-repos": {"l", "l", "j", "j", "c", "s", "h", "o", "w", "shift+tab", "l", "l"}, "prompts": {"l", "P"}, "task-page-tweaked": {"3", "enter"},
-	"banner-scheduler": {"b"}, "banner-error": {"b", "b"}, "calendar": {"4"}, "calendar-list": {"4", "v"}, "filter": {"/", "f", "l"},
+	"banner-scheduler": {"b"}, "banner-error": {"b", "b"}, "calendar": {"4"}, "calendar-list": {"4", "v"}, "goals": {"5"}, "filter": {"/", "f", "l"},
 }
 
 // Dump writes every screen at four sizes to dir as .ansi (with color) and .txt (plain).

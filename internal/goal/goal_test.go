@@ -2,6 +2,7 @@
 package goal
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,5 +65,32 @@ func TestBody(t *testing.T) {
 	run.At = time.Now().Add(time.Hour).Format(time.RFC3339) // LOG.md is older than the run
 	if got := Body(goalTask, run, "is ready"); got != "Clean Code run 3 is ready" {
 		t.Errorf("old LOG.md: %q", got)
+	}
+}
+
+func TestReadState(t *testing.T) {
+	dir := t.TempDir()
+	if st := Read(dir); st.Planned || st.Word() != "no plan yet" {
+		t.Fatalf("empty folder: %+v", st)
+	}
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("# Plan\n- [x] 01 Intro · pages 1-20\n- [ ] 02 Names · pages 21-40\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "progress.md"), []byte("---\npart: 02 Names\nstatus: failed\nattempt: 2\nlast_score: 65\nlast_date: 2026-12-19\n---\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "LOG.md"), []byte("2026-12-18 · 01 · attempt 1 · 90% · PASS\n\n2026-12-19 · 02 · attempt 1 · 65% · FAIL\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "GOAL.md"), []byte(fmt.Sprintf(goalFile, "Book", 1)), 0o644)
+	st := Read(dir)
+	if len(st.Parts) != 2 || st.Passed != 1 || st.Part != "02 Names" || st.Status != "failed" || st.Score != "65" || st.Attempt != "2" {
+		t.Fatalf("state: %+v", st)
+	}
+	if len(st.Log) != 2 || len(st.Rules) != 5 || st.Word() != "failed" {
+		t.Fatalf("log %v rules %v word %q", st.Log, st.Rules, st.Word())
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	for cron, want := range map[string]string{"0 8 * * *": "every day at 08:00", "30 7 * * 6": "every week on Sat at 07:30",
+		"5 9 */3 * *": "every 3 days at 09:05", "0 8 1 * *": "0 8 1 * *"} {
+		if got := Describe(cron); got != want {
+			t.Errorf("%s: %q, want %q", cron, got, want)
+		}
 	}
 }

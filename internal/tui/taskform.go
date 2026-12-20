@@ -395,6 +395,15 @@ func (a *App) editPrompt() tea.Cmd {
 	}
 	file.WriteString(fs.f.Vals["prompt"])
 	file.Close()
+	return tea.ExecProcess(a.editorCommand(file.Name()), func(err error) tea.Msg {
+		data, _ := os.ReadFile(file.Name())
+		os.Remove(file.Name())
+		return editedMsg{string(data), err}
+	})
+}
+
+// editorCommand opens file in the editor from config.yaml, else $VISUAL, $EDITOR or vi.
+func (a *App) editorCommand(file string) *exec.Cmd {
 	editor := a.cfg().Editor
 	for _, e := range []string{os.Getenv("VISUAL"), os.Getenv("EDITOR"), "vi"} {
 		if editor == "" {
@@ -405,12 +414,7 @@ func (a *App) editPrompt() tea.Cmd {
 	if len(parts) == 0 {
 		parts = []string{"vi"}
 	}
-	cmd := exec.Command(parts[0], append(parts[1:], file.Name())...)
-	return tea.ExecProcess(cmd, func(err error) tea.Msg {
-		data, _ := os.ReadFile(file.Name())
-		os.Remove(file.Name())
-		return editedMsg{string(data), err}
-	})
+	return exec.Command(parts[0], append(parts[1:], file)...)
 }
 
 // improvePrompt asks Claude for a better prompt. A second press switches back to your own text.

@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"orch/internal/config"
 	"orch/internal/goal"
 	"orch/internal/notify"
 	"orch/internal/runner"
@@ -87,6 +88,12 @@ func (a *App) load() tea.Cmd {
 		agents, err := l.R.Claude.Agents()
 		snap := Build(tasks, func(id string) []task.Run { r, _ := l.R.Store.ReadRuns(id); return r }, agents, time.Now())
 		snap.Bad = bad
+		snap.Goals = map[string]goal.State{}
+		for _, t := range tasks {
+			if t.Kind == "goal" {
+				snap.Goals[t.ID] = goal.Read(config.ExpandHome(t.Dir))
+			}
+		}
 		return loadedMsg{snap: snap, err: err, daemon: sched.Running()}
 	}
 }

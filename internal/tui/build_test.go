@@ -97,7 +97,7 @@ func TestCalendarViews(t *testing.T) {
 		a := NewLive(Live{})
 		a.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
 		a.Update(loadedMsg{snap: Snapshot{}, daemon: true})
-		for _, tab := range []string{"2", "4"} {
+		for _, tab := range []string{"2", "4", "5"} {
 			press(a, tab, "j", "j", "v", "j", "enter", "v")
 			if lines := strings.Split(a.render(), "\n"); len(lines) != sz[1] {
 				t.Errorf("tab %s %dx%d: %d lines", tab, sz[0], sz[1], len(lines))

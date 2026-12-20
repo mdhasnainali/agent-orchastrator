@@ -52,9 +52,10 @@ const (
 	tabProjects
 	tabTasks
 	tabCalendar
+	tabGoals
 )
 
-var tabNames = []string{"Home", "Projects", "Tasks", "Calendar"}
+var tabNames = []string{"Home", "Projects", "Tasks", "Calendar", "Goals"}
 
 // confirm is the question of a popup. No is the default; do runs on Yes.
 type confirm struct {
@@ -110,6 +111,7 @@ type App struct {
 	daemon    bool
 	snap      Snapshot
 	projCur   int
+	goalCur   int                  // selected row of the Goals tab
 	projOpen  string               // the open project page; "" shows the list
 	pe        *projEdit            // the open project editor, or nil
 	repoInfo  map[string]repoState // layout and folder check per repo path; cleared when projects change
@@ -137,7 +139,7 @@ type App struct {
 	promptFrom mode     // the mode to go back to from the prompts page
 	watchFrom  mode     // the mode to go back to from the watch view
 	formFrom   mode     // the mode to go back to from the task form
-	fromHome   bool     // the task page was opened from Home; esc goes back there
+	backTo     int      // the tab the task page was opened from, plus 1 (Home or Goals); esc goes back there. 0: none
 	ask        *confirm // the open confirmation popup, or nil
 
 	errHidden string    // the load error you dismissed; it stays hidden until it changes or goes away
@@ -377,6 +379,8 @@ func (a *App) screen(h int) string {
 		s = a.projectsView(h)
 	case a.tab == tabTasks:
 		s = a.tasksView(h)
+	case a.tab == tabGoals:
+		s = a.goalsView(h)
 	default:
 		s = a.calendarView(h)
 	}
@@ -522,6 +526,8 @@ func (a *App) footerContext() string {
 		return "project"
 	case a.tab == tabProjects:
 		return "projects"
+	case a.tab == tabGoals:
+		return "goals"
 	case len(a.tasks) == 0:
 		return "empty"
 	case a.onBoard():
@@ -593,7 +599,7 @@ func (a *App) footer() string {
 	} else if a.mode == mProject && a.pe != nil && (a.pe.err != "" || a.pe.armed) {
 		line2 = " " + a.p.Fg(a.p.T.Danger).Bold(true).Render("✗ "+a.pe.err)
 		if a.pe.armed {
-			line2 = " " + a.p.Fg(a.p.T.Warn).Bold(true).Render("▲ Discard this project? Press esc again to discard it, or any other key to keep editing.")
+			line2 = " " + a.p.Fg(a.p.T.Warn).Bold(true).Render("▲ Discard this "+a.pe.noun+"? Press esc again to discard it, or any other key to keep editing.")
 		}
 	} else if a.mode == mTweak && a.tw != nil && a.tw.err != "" {
 		line2 = " " + a.p.Fg(a.p.T.Danger).Bold(true).Render("✗ "+a.tw.err)

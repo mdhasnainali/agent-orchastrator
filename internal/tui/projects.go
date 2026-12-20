@@ -26,14 +26,34 @@ type repoState struct {
 	missing bool
 }
 
-// projEdit is the project form on screen.
+// editable is a form the side-by-side editor can show: the project form or the goal form.
+type editable interface {
+	Fields() []form.Field
+	Val(id string) string
+	Selected(fl form.Field) (int, form.Opt)
+	Step(fl form.Field, d int)
+	Set(id, val string)
+	Do(id string) string
+	HintFor(fl form.Field) string
+	Summary() []string
+	Check() error
+	Dirty() bool
+}
+
+// projEdit is the project form, or the goal form, on screen.
 type projEdit struct {
-	f      *form.ProjectForm
-	cur    string // a field id, or idSave / idCancel
-	inputs map[string]*lineInput
-	armed  bool     // esc was pressed once with unsaved changes
-	err    string   // the problem found by the last Save
-	steps  []string // repos still to set up (clone, worktrunk, claude) before the project is saved
+	ed       editable
+	f        *form.ProjectForm // the project form; nil for a goal
+	g        *form.GoalForm    // the goal form; nil for a project
+	title    string
+	noun     string            // "project" or "goal", for the discard question
+	sections map[string]string // field id -> the name of the section that starts at it
+	save     func() tea.Cmd
+	cur      string // a field id, or idSave / idCancel
+	inputs   map[string]*lineInput
+	armed    bool     // esc was pressed once with unsaved changes
+	err      string   // the problem found by the last Save
+	steps    []string // repos still to set up (clone, worktrunk, claude) before the project is saved
 }
 
 // cloneDoneMsg comes back when the terminal is ours again after a git clone.
@@ -349,20 +369,25 @@ func (a *App) openProjectEditor(name string) tea.Cmd {
 	}
 	f := form.NewProject(a.cfg(), name, detect)
 	f.Demo = a.live == nil
-	a.pe, a.mode = &projEdit{f: f, cur: "name", inputs: map[string]*lineInput{}}, mProject
+	title := "New project"
+	if name != "" {
+		title = "Edit project · " + name
+	}
+	a.pe, a.mode = &projEdit{ed: f, f: f, title: title, noun: "project", save: a.projectSave, cur: "name", inputs: map[string]*lineInput{},
+		sections: map[string]string{"name": "Project", "model_family": "Defaults for new tasks"}}, mProject
 	return nil
 }
 
 func (pe *projEdit) ids() []string {
 	var out []string
-	for _, fl := range pe.f.Fields() {
+	for _, fl := range pe.ed.Fields() {
 		out = append(out, fl.ID)
 	}
 	return append(out, idSave, idCancel)
 }
 
 func (pe *projEdit) field(id string) (form.Field, bool) {
-	for _, fl := range pe.f.Fields() {
+	for _, fl := range pe.ed.Fields() {
 		if fl.ID == id {
 			return fl, true
 		}
@@ -372,7 +397,7 @@ func (pe *projEdit) field(id string) (form.Field, bool) {
 
 func (pe *projEdit) input(id string) *lineInput {
 	if pe.inputs[id] == nil {
-		pe.inputs[id] = newLine(pe.f.Vals[id])
+		pe.inputs[id] = newLine(pe.ed.Val(id))
 	}
 	return pe.inputs[id]
 }
@@ -396,7 +421,7 @@ func (a *App) projectEditKey(m tea.KeyPressMsg) tea.Cmd {
 	}
 	switch s {
 	case "esc", "ctrl+c":
-		if pe.f.Dirty() {
+		if pe.ed.Dirty() {
 			pe.armed = true
 		} else {
 			a.mode, a.pe = mMain, nil
@@ -420,22 +445,22 @@ func (a *App) projectEditKey(m tea.KeyPressMsg) tea.Cmd {
 				a.mode, a.pe = mMain, nil
 				return nil
 			}
-			return a.projectSave()
+			return pe.save()
 		}
 		return nil
 	}
 	fl, ok := pe.field(pe.cur)
 	if !ok {
-		pe.cur = "name"
+		pe.cur = pe.ids()[0]
 		return nil
 	}
 	switch fl.Kind {
 	case form.Choice:
 		switch s {
 		case "left", "h":
-			pe.f.Step(fl, -1)
+			pe.ed.Step(fl, -1)
 		case "right", "l", "space", " ":
-			pe.f.Step(fl, 1)
+			pe.ed.Step(fl, 1)
 		case "up", "k":
 			pe.move(-1)
 		case "down", "j", "enter":
@@ -444,7 +469,7 @@ func (a *App) projectEditKey(m tea.KeyPressMsg) tea.Cmd {
 	case form.Action:
 		switch s {
 		case "enter", "space", " ":
-			pe.cur, pe.inputs = pe.f.Do(fl.ID), map[string]*lineInput{} // values moved: read the inputs again
+			pe.cur, pe.inputs = pe.ed.Do(fl.ID), map[string]*lineInput{} // values moved: read the inputs again
 		case "up", "k":
 			pe.move(-1)
 		case "down", "j":
@@ -459,7 +484,7 @@ func (a *App) projectEditKey(m tea.KeyPressMsg) tea.Cmd {
 			pe.move(1)
 		default:
 			in.key(m)
-			pe.f.Set(fl.ID, in.String())
+			pe.ed.Set(fl.ID, in.String())
 		}
 	}
 	return nil
@@ -470,7 +495,7 @@ func (a *App) projectPaste(text string) {
 	if fl, ok := pe.field(pe.cur); ok && fl.Kind == form.Text {
 		in := pe.input(fl.ID)
 		in.insert(text)
-		pe.f.Set(fl.ID, in.String())
+		pe.ed.Set(fl.ID, in.String())
 	}
 }
 
@@ -586,11 +611,7 @@ func (a *App) projectEditView(h int) string {
 		lw = a.w - sideW
 	}
 	lines, focus := a.projectLines(lw - 4)
-	title := "New project"
-	if pe.f.Old != "" {
-		title = "Edit project · " + pe.f.Old
-	}
-	left := a.p.Panel(title, window(lines, focus, h-2), lw, h, true)
+	left := a.p.Panel(pe.title, window(lines, focus, h-2), lw, h, true)
 	if !wide {
 		return left
 	}
@@ -616,20 +637,18 @@ func (a *App) hintColor(h string) color.Color {
 
 func (a *App) projectLines(cw int) (lines []string, focus int) {
 	pe := a.pe
-	f := pe.f
+	f := pe.ed
 	vw := cw - 1 - formLabelW - 1
 	pad := strings.Repeat(" ", 1+formLabelW+1)
 	for _, fl := range f.Fields() {
 		var repo int
 		switch {
-		case fl.ID == "name":
-			lines = a.section(lines, "Project", cw)
-		case fl.ID == "model_family":
-			lines = a.section(lines, "Defaults for new tasks", cw)
+		case pe.sections[fl.ID] != "":
+			lines = a.section(lines, pe.sections[fl.ID], cw)
 		case strings.HasSuffix(fl.ID, ".name"):
 			fmt.Sscanf(fl.ID, "repo.%d.name", &repo)
 			title := fmt.Sprintf("Repo %d", repo+1)
-			if n := strings.TrimSpace(f.Vals[fl.ID]); n != "" {
+			if n := strings.TrimSpace(f.Val(fl.ID)); n != "" {
 				title += " · " + n
 			}
 			lines = a.section(lines, title, cw)
@@ -678,7 +697,7 @@ func (a *App) projectLines(cw int) (lines []string, focus int) {
 }
 
 func (a *App) projectEditSummary(w int) []string {
-	f := a.pe.f
+	f := a.pe.ed
 	var out []string
 	for _, s := range f.Summary() {
 		for _, l := range wrapLines(s, w) {

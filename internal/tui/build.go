@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"orch/internal/goal"
 	"slices"
 	"sort"
 	"strings"
@@ -21,6 +22,7 @@ type Snapshot struct {
 	Rows  []Row
 	Next  string // "T20 Morning brief in 14h", for the footer
 	Bad   []task.Broken
+	Goals map[string]goal.State // what each goal folder says, by task id
 }
 
 // sessionState maps Claude's state words to our states.

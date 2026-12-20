@@ -118,9 +118,11 @@ func (a *App) move(d int) {
 
 // openTaskPage shows task t on the Tasks tab as a full page, with session s selected.
 func (a *App) openTaskPage(t, s int) {
-	home := a.tab == tabHome
+	from := a.tab
 	a.goTab(tabTasks)
-	a.fromHome = home
+	if from == tabHome || from == tabGoals {
+		a.backTo = from + 1
+	}
 	a.scope = 0 // All, so the task is in the list
 	for n, i := range a.visibleTasks() {
 		if i == t {
@@ -132,13 +134,13 @@ func (a *App) openTaskPage(t, s int) {
 
 func (a *App) goTab(i int) {
 	a.tab, a.mode, a.sessFoc, a.filter, a.taskDay, a.projOpen = (i+len(tabNames))%len(tabNames), mMain, false, "", time.Time{}, ""
-	a.fromHome = false
+	a.backTo = 0
 }
 
-// leaveDetail closes the task page. A page opened from Home goes back to Home.
+// leaveDetail closes the task page. A page opened from Home or Goals goes back there.
 func (a *App) leaveDetail() {
-	if a.fromHome {
-		a.goTab(tabHome)
+	if a.backTo > 0 {
+		a.goTab(a.backTo - 1)
 		return
 	}
 	a.mode, a.sessFoc = mMain, false
@@ -228,7 +230,7 @@ func (a *App) mainKey(m tea.KeyPressMsg) tea.Cmd {
 		a.overlay, a.scroll = oHelp, 0
 	case is("palette"):
 		a.overlay, a.query, a.palCur = oPalette, "", 0
-	case is("tab1"), is("tab2"), is("tab3"), is("tab4"):
+	case is("tab1"), is("tab2"), is("tab3"), is("tab4"), is("tab5"):
 		a.goTab(int(m.String()[0] - '1'))
 	case is("prev"):
 		a.goTab(a.tab - 1)
@@ -269,6 +271,8 @@ func (a *App) mainKey(m tea.KeyPressMsg) tea.Cmd {
 		}
 	case tabCalendar:
 		return a.calKey(m)
+	case tabGoals:
+		return a.goalKey(m)
 	}
 	if is("new") {
 		return a.openTaskForm(task.Task{Project: a.projOpen}, false)

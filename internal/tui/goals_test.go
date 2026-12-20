@@ -1,0 +1,118 @@
+// The Goals tab makes a goal from its form, shows what the goal folder says, and pauses the sessions.
+package tui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"orch/internal/config"
+	"orch/internal/runner"
+	"orch/internal/task"
+)
+
+func goalApp(t *testing.T) (*App, task.Store) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	store := task.Store{Dir: t.TempDir()}
+	a := NewLive(Live{R: runner.Runner{Store: store, Cfg: config.Config{Models: []string{"sonnet"}}}})
+	a.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	return a, store
+}
+
+func typeText(a *App, s string) {
+	for _, r := range s {
+		press(a, string(r))
+	}
+}
+
+// runAction runs the background part of an a.act command: the last command of a batch.
+func runAction(t *testing.T, a *App, cmd tea.Cmd) {
+	t.Helper()
+	if cmd == nil {
+		t.Fatal("no command")
+	}
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		msg = batch[len(batch)-1]()
+	}
+	if m, ok := msg.(actionMsg); ok && m.err != nil {
+		t.Fatalf("action failed: %v", m.err)
+	}
+}
+
+func TestGoalFormMakesGoal(t *testing.T) {
+	a, store := goalApp(t)
+	dir, pdf := filepath.Join(t.TempDir(), "book"), filepath.Join(t.TempDir(), "b.pdf")
+	os.WriteFile(pdf, []byte("%PDF-1.4"), 0o644)
+	press(a, "5", "n")
+	if a.mode != mProject || a.pe.g == nil || a.pe.cur != "title" {
+		t.Fatalf("the goal form did not open: mode=%v", a.mode)
+	}
+	press(a, "tab", "tab")
+	typeText(a, pdf)
+	for a.pe.cur != "plan" {
+		press(a, "tab")
+	}
+	press(a, "right") // No: do not start the plan session, so no claude is needed here
+	for a.pe.cur != idSave {
+		press(a, "tab")
+	}
+	press(a, "enter")
+	if a.pe == nil || !strings.Contains(a.pe.err, "title") || a.pe.cur != "title" {
+		t.Fatalf("an empty title must stop the save on the title field: %+v", a.pe)
+	}
+	typeText(a, "Clean Code")
+	press(a, "tab")
+	typeText(a, dir)
+	for a.pe.cur != idSave {
+		press(a, "tab")
+	}
+	cmd := a.projectEditKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if a.mode != mMain || a.tab != tabGoals {
+		t.Fatalf("save must close the form on the Goals tab: mode=%v tab=%d", a.mode, a.tab)
+	}
+	runAction(t, a, cmd)
+	tasks, _, _ := store.List()
+	if len(tasks) != 1 || tasks[0].Kind != "goal" || tasks[0].Title != "Clean Code" || tasks[0].Schedule != "0 8 * * *" {
+		t.Fatalf("saved %+v", tasks)
+	}
+	for _, f := range []string{"book.pdf", "GOAL.md"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestGoalsTabShowsAndPauses(t *testing.T) {
+	a, store := goalApp(t)
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [x] 01 Intro · pages 1-20\n- [ ] 02 Names · pages 21-40\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "progress.md"), []byte("---\npart: 02 Names\nstatus: failed\nlast_score: 65\n---\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "LOG.md"), []byte("2026-12-19 · 02 · attempt 1 · 65% · FAIL\n"), 0o644)
+	tk := task.Task{Title: "Clean Code", Kind: "goal", Dir: dir, Prompt: "p", Schedule: "0 8 * * *", Enabled: true}
+	store.Save(&tk)
+	a.Update(a.load()()) // no claude here: the error only hides sessions
+	press(a, "5")
+	screen := ansi.Strip(a.render())
+	for _, want := range []string{"1/2", "failed", "65%", "Plan · 1 of 2 passed", "▸ 02 Names", "every day at 08:00", "FAIL"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the Goals tab has no %q:\n%s", want, screen)
+		}
+	}
+	runAction(t, a, a.goalKey(keyOf("p")))
+	if got, _ := store.Get(tk.ID); got.Enabled {
+		t.Fatal("p must pause the goal")
+	}
+	a.Update(a.load()())
+	if screen := ansi.Strip(a.render()); !strings.Contains(screen, "paused") {
+		t.Errorf("a paused goal must say so:\n%s", screen)
+	}
+	press(a, "enter", "esc")
+	if a.tab != tabGoals {
+		t.Errorf("esc on the task page must go back to Goals, tab=%d", a.tab)
+	}
+}

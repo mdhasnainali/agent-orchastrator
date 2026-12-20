@@ -8,6 +8,10 @@ A goal is one folder and one task. The folder holds the book and every file the 
 
 ### Make one
 
+In the app: press `5` for the Goals tab, then `n`. The form asks for a title, a folder, the book PDF, how often, the time and the model. It checks the folder and the PDF as you type. "Plan now" starts the first session when you save.
+
+From the terminal:
+
 ```sh
 orch goal new ~/goals/clean-code --pdf ~/Downloads/clean-code.pdf --every 1 --at 08:00
 orch task run T12      # the first session makes the plan
@@ -19,6 +23,24 @@ orch task open T12     # answer it
 - Running it again on the same folder keeps `book.pdf` and `GOAL.md`.
 
 The task uses `permission: dontAsk` with only `Read`, `Write`, `Edit`, `Glob` and `Grep`, and `isolate: false`. So a scheduled session never stops for an approval, and it cannot run shell commands.
+
+### Manage goals
+
+The Goals tab lists every goal with its progress bar, state (`no plan yet`, `reading`, `quiz`, `passed`, `failed`, `finished`), last score, whether a session works or needs you, and the next session. Below the list, the selected goal shows its folder, schedule, rules, the plan with the current part marked `▸`, and the last results.
+
+| Key | What it does |
+|---|---|
+| `n` | New goal |
+| `enter` | Open the goal's task page: every session, its output, tweak and fork. `esc` comes back to Goals |
+| `a` | Attach to the newest session, to answer it |
+| `r` | Start a session now |
+| `p` | Pause or resume the scheduled sessions |
+| `g` | Edit `GOAL.md` in your editor |
+| `e` | Edit the task: model, effort, schedule |
+| `x` | Stop the newest session |
+| `D` | Delete the task. The goal folder stays |
+
+The same from the terminal: `orch goal ls`, `orch goal pause T12`, `orch goal resume T12`, plus the usual `orch task run`, `orch task open` and `orch task stop`.
 
 ### Folder layout
 

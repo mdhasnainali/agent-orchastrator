@@ -168,6 +168,9 @@ func (f *ProjectForm) Fields() []Field {
 	return append(out, Field{ID: addRepo, Label: "+ Add repo", Kind: Action, Hint: "One more git repo in this project."})
 }
 
+// Val is the text or chosen value of a field.
+func (f *ProjectForm) Val(id string) string { return f.Vals[id] }
+
 // Selected is the option of a choice field that is chosen now.
 func (f *ProjectForm) Selected(fl Field) (int, Opt) { return f.model.Selected(fl) }
 
