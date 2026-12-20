@@ -156,7 +156,7 @@ orch update          # download the newest release and replace the binary
 orch update --check  # only say if a newer version exists
 ```
 
-`orch update` checks the SHA-256 checksum before it replaces anything. If the scheduler service runs, it tells you how to restart it, so the service uses the new version too.
+`orch update` checks the SHA-256 checksum before it replaces anything. If the scheduler service runs, it restarts it, so the service uses the new version too. Running Claude sessions keep running. The install script does the same. A scheduler you started by hand with `orch daemon` must be restarted by you; `orch update` says so.
 
 To turn off the daily check, set `ORCH_NO_UPDATE_CHECK=1`. The check never runs inside the scheduler service.
 

@@ -38,10 +38,13 @@ func updateCmd() *cobra.Command {
 				return err
 			}
 			fmt.Printf("Updated %s from %s to %s.\n", path, version, latest)
-			if sched.Running() {
-				file := sched.ServicePath()
-				fmt.Printf("The scheduler still runs the old version. Restart it:\n  %s\n  %s\n",
-					sched.StopHint(runtime.GOOS, file), sched.StartHint(runtime.GOOS, file))
+			switch done, err := sched.Restart(runtime.GOOS); {
+			case err != nil:
+				fmt.Printf("Could not restart the scheduler (%v). Run: orch daemon install\n", err)
+			case done:
+				fmt.Println("Restarted the scheduler: it runs the new version now. Running Claude sessions keep running.")
+			case sched.Running():
+				fmt.Println("A scheduler you started by hand still runs the old version. Stop it (ctrl+c), then run: orch daemon")
 			}
 			return nil
 		}}

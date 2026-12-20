@@ -3,6 +3,7 @@ package sched
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -79,4 +80,29 @@ func SavedPath(content string) string {
 		}
 	}
 	return ""
+}
+
+// Restart restarts the scheduler service when it runs, so it uses a new binary. It reports whether it did.
+// Running Claude sessions keep running: the service stops only its own process (see ServiceFile).
+func Restart(goos string) (bool, error) {
+	if goos == "darwin" {
+		label := fmt.Sprintf("gui/%d/dev.orch.daemon", os.Getuid())
+		if exec.Command("launchctl", "print", label).Run() != nil {
+			return false, nil
+		}
+		out, err := exec.Command("launchctl", "kickstart", "-k", label).CombinedOutput()
+		return err == nil, wrap(err, out)
+	}
+	if exec.Command("systemctl", "--user", "is-active", "--quiet", "orch").Run() != nil {
+		return false, nil
+	}
+	out, err := exec.Command("systemctl", "--user", "restart", "orch").CombinedOutput()
+	return err == nil, wrap(err, out)
+}
+
+func wrap(err error, out []byte) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 }

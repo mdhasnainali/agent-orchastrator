@@ -59,6 +59,12 @@ main() {
 	chmod 755 "$bin_dir/orch"
 	echo "Installed $("$bin_dir/orch" --version) to $bin_dir/orch"
 	"$bin_dir/orch" config init 2>/dev/null || true # releases before v0.3.0 have no config init
+	# A running scheduler service gets the new binary. It stops only its own process, never your Claude sessions.
+	if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet orch 2>/dev/null; then
+		systemctl --user restart orch && echo "Restarted the scheduler: it runs the new version now."
+	elif command -v launchctl >/dev/null 2>&1 && launchctl print "gui/$(id -u)/dev.orch.daemon" >/dev/null 2>&1; then
+		launchctl kickstart -k "gui/$(id -u)/dev.orch.daemon" && echo "Restarted the scheduler: it runs the new version now."
+	fi
 
 	case ":$PATH:" in
 	*":$bin_dir:"*) ;;
