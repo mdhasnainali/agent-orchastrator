@@ -81,8 +81,8 @@ Claude grades the answers. The quiz file shows every grade with its reason, so y
 
 1. In the Discord Developer Portal, make an application and add a bot. Copy its token.
 2. Turn on "Message Content Intent" on the Bot page. Sending works without it. Without it, your messages reach orch with no text, and orch tells you so in the channel.
-3. Invite the bot to your private server with these permissions: View Channel, Send Messages, Create Public Threads, Send Messages in Threads, Read Message History.
-4. Turn on Developer Mode in Discord (Settings, Advanced). Then right-click a channel or your name and choose "Copy ID".
+3. Invite the bot to your private server with these permissions: View Channel, Send Messages, Create Public Threads, Send Messages in Threads, Read Message History, and Manage Channels (to make the project and goal channels).
+4. Turn on Developer Mode in Discord (Settings, Advanced). Then right-click a channel, your name or your server icon and choose "Copy ID".
 5. Save the token and add the config below:
 
    ```sh
@@ -95,12 +95,20 @@ Claude grades the answers. The quiz file shows every grade with its reason, so y
 
 ### Rules
 
-1. Each project has one channel. Goals and tasks with no project use `default_channel`.
-2. Each task has one thread in its channel, named like `T12 · Clean Code`. The thread ids are kept in `~/.local/share/orch/discord.json`, not in the task file, so the scheduler never rewrites a task you may be editing. A thread you delete is made again on the next message. A task that moves to another channel gets a new thread.
+1. Where news goes:
+
+   | Task | Channel | Threads |
+   |---|---|---|
+   | Goal | its own channel, named after the book, like `clean-code` | one per session, like `Run 3 · Sat 19 Dec` |
+   | Task of a project | `discord_channel` of the project, or else its own channel, named after the project | one per task |
+   | Task with no project | `default_channel` | one per task |
+
+   orch makes the missing channels on the first message, only when `guild_id` is set. Without it, goals and projects with no `discord_channel` use `default_channel`. A made channel you delete is made again on the next message.
+2. A thread is named like `T12 · Clean Code`. The thread ids are kept in `~/.local/share/orch/discord.json`, not in the task file, so the scheduler never rewrites a task you may be editing. A thread you delete is made again on the next message. A task that moves to another channel gets a new thread.
 3. Every bot message starts with a tag like `[T12 run 5]`.
 4. The bot posts when a run starts, needs you, is done, or failed, and when a scheduled run waits or is skipped. "Needs you" and "is ready" also carry Claude's last reply, so you see the quiz questions in the thread. A session that already needs you when the scheduler starts is posted too, once: `discord.json` keeps a hash of the last message per task, so a restart does not post it again. Messages are cut at 2000 characters, and they never ping anyone.
-5. In a task thread, plain text continues the task's last session (a quiz answer, `ok`, `ready`, `retry`). If that session is still working, the message is not sent and the bot says so. Text that starts with `!` is a command: `!run`, `!stop`, `!status`, `!logs` (the last 25 lines), `!retry` (the same as sending `retry`), `!help`.
-6. `default_channel` is also the main channel. There and in project channels: `!tasks` (not done), `!tasks done`, `!tasks all`, `!running` (working or needs you), `!run T12`, `!stop T12`, `!status T12` (the last 5 runs), `!logs T12`, `!new <words>`, `!help`. A project channel lists only its own tasks. Other text in a channel is ignored.
+5. In a goal session's thread, plain text continues that session. In a goal's channel itself, and in a task thread, plain text continues the task's last session (a quiz answer, `ok`, `ready`, `retry`). If that session is still working, the message is not sent and the bot says so. Text that starts with `!` is a command: `!run`, `!stop`, `!status`, `!logs` (the last 25 lines), `!retry` (the same as sending `retry`), `!help`.
+6. `default_channel` is also the main channel. There and in project channels (set or made): `!tasks` (not done), `!tasks done`, `!tasks all`, `!running` (working or needs you), `!run T12`, `!stop T12`, `!status T12` (the last 5 runs), `!logs T12`, `!new <words>`, `!help`. A project channel lists only its own tasks. Other text in a channel is ignored.
 7. `!new` makes one `claude -p` call with `optimizer_model`, no tools and no saved session, so every draft starts empty. It turns your words into a task draft. In a project channel, the draft uses that project. Model, effort and permission come from the project. Nothing is saved until you reply `!yes` in the same channel; `!no` drops it. A draft can never use `bypassPermissions`. Drafts are kept in memory, so a scheduler restart drops them.
 
 ### Config
@@ -110,6 +118,7 @@ discord:
   token_file: ~/.config/orch/discord-token   # chmod 600
   user_id: "1234567890"                      # only this user's messages are read
   default_channel: "111..."
+  guild_id: "333..."                         # your server; orch makes project and goal channels here
 projects:
   shop:
     discord_channel: "222..."
@@ -117,8 +126,8 @@ projects:
 
 ### How it works
 
-- Sending uses the HTTP API: `POST /channels/{id}/messages`. It needs only Go's standard library.
-- Replies are read by polling `GET /channels/{id}/messages?after=<last id>` every 5 seconds, for `default_channel`, the project channels, and the threads of tasks that ran in the last 7 days. The last message id read per channel is kept in `discord.json`. The first read of a channel only marks where reading starts, so old messages are never acted on.
+- Sending uses the HTTP API: `POST /channels/{id}/messages`. It needs only Go's standard library. Channels are made with `POST /guilds/{id}/channels`; their ids are kept in `discord.json`.
+- Replies are read by polling `GET /channels/{id}/messages?after=<last id>` every 5 seconds, for `default_channel`, the project and goal channels, and the threads of tasks that ran in the last 7 days. A goal session's thread is read for 7 days after it was made. The last message id read per channel is kept in `discord.json`. The first read of a channel only marks where reading starts, so old messages are never acted on.
 - `config.yaml` is read again on every poll, so a new project channel counts at once.
 - It all runs inside `orch daemon`.
 - The bot needs "Message Content Intent" turned on in the Developer Portal, or Discord sends empty message text. It needs these permissions: View Channel, Send Messages, Create Public Threads, Send Messages in Threads, Read Message History.

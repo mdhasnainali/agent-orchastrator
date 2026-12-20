@@ -34,6 +34,7 @@ type Discord struct {
 	TokenFile      string `yaml:"token_file"`
 	UserID         string `yaml:"user_id"`         // only this user's messages are read
 	DefaultChannel string `yaml:"default_channel"` // threads of tasks whose project has no channel
+	GuildID        string `yaml:"guild_id"`        // your server: orch makes a channel per project and per goal there
 }
 
 // Channel is the channel that holds the threads of a project's tasks; "" when there is none.

@@ -163,7 +163,7 @@ func TestThreadReply(t *testing.T) {
 	if _, err := r.Run(tk, "manual"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Bot.Deliver("main", tk, "[T1 run 1] started"); err != nil { // makes the thread th-new
+	if err := c.Bot.Deliver(discord.Route(config.Config{Discord: config.Discord{DefaultChannel: "main"}}, tk, nil), "[T1 run 1] started"); err != nil { // makes the thread th-new
 		t.Fatal(err)
 	}
 	fake.say("th-new", "me", "B, because the loop ends first")
@@ -184,5 +184,31 @@ func TestThreadReply(t *testing.T) {
 	c.Tick()
 	if got := fake.last("th-new"); got != "Stopped T1 run 2." {
 		t.Errorf("!stop: %q", got)
+	}
+}
+
+// In a goal's channel, a session's thread answers that session, and the channel itself the last one used.
+func TestGoalSessionThread(t *testing.T) {
+	c, fake, r, dir := setup(t)
+	tk := task.Task{Title: "Book", Kind: "goal", Dir: dir, Prompt: "p", Isolate: false}
+	r.Store.Save(&tk)
+	r.Run(tk, "manual")
+	runs, _ := r.Store.ReadRuns(tk.ID)
+	first := runs[0]
+	cfg := config.Config{Discord: config.Discord{GuildID: "g"}}
+	if err := c.Bot.Deliver(discord.Route(cfg, tk, &first), "[T1 run 1] needs you"); err != nil { // channel 99999, thread th-new
+		t.Fatal(err)
+	}
+	r.Run(tk, "manual") // a newer session
+	fake.say("th-new", "me", "answer for run 1")
+	c.Tick()
+	resumed, _ := os.ReadFile(filepath.Join(dir, "resumed"))
+	if !strings.HasPrefix(string(resumed), first.SessionID+" ") {
+		t.Fatalf("the reply must go to the thread's own session %s: %q", first.SessionID, resumed)
+	}
+	fake.say("99999", "me", "hello")
+	c.Tick()
+	if got := fake.last("99999"); !strings.HasPrefix(got, "Sent to the session") {
+		t.Fatalf("text in the goal channel must go to the last session: %q", got)
 	}
 }

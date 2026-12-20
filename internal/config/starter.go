@@ -60,11 +60,13 @@ reduce_motion: false
 #     path: ~/code/shop
 #     model: sonnet
 #     effort: medium
-#     discord_channel: "222222222222222222"   # this project's task threads go here
+#     discord_channel: "222222222222222222"   # this project's task threads go here; empty: orch makes one (guild_id)
 
-# Discord bot: task news in one thread per task, and commands. Setup: docs/08-goals-and-discord.md
+# Discord bot: a channel per project and per goal, a thread per task (per session for a goal), and commands.
+# Setup: docs/08-goals-and-discord.md
 # discord:
 #   token_file: ~/.config/orch/discord-token   # chmod 600
 #   user_id: "111111111111111111"               # only your messages are read
-#   default_channel: "333333333333333333"       # main channel; goals and tasks with no project
+#   default_channel: "333333333333333333"       # main channel; tasks with no project
+#   guild_id: "444444444444444444"              # your server: orch makes the project and goal channels here
 `

@@ -73,6 +73,15 @@ func (c *Chat) Tick() {
 	if def := cfg.Discord.DefaultChannel; def != "" {
 		channels[def] = ""
 	}
+	made := c.Bot.Made()
+	replies := []discord.Thread{} // goal channels and threads: plain text goes to a session
+	for own, id := range made {
+		if name, ok := strings.CutPrefix(own, "project:"); ok {
+			channels[id] = name
+		} else if tk, ok := strings.CutPrefix(own, "goal:"); ok {
+			replies = append(replies, discord.Thread{ID: id, Task: tk})
+		}
+	}
 	for _, ch := range sortedKeys(channels) {
 		for _, text := range c.read(ch, user) {
 			if answer := c.command(r, ch, channels[ch], text); answer != "" {
@@ -80,14 +89,19 @@ func (c *Chat) Tick() {
 			}
 		}
 	}
-	threads := c.Bot.Threads()
-	for _, id := range sortedKeys(threads) {
-		if !recent(r, id) {
+	for _, th := range c.Bot.Threads() {
+		if th.Session == "" || time.Since(th.Made) < threadDays*24*time.Hour { // old session threads are not read
+			replies = append(replies, th)
+		}
+	}
+	sort.Slice(replies, func(i, j int) bool { return replies[i].ID < replies[j].ID })
+	for _, th := range replies {
+		if !recent(r, th.Task) {
 			continue
 		}
-		for _, text := range c.read(threads[id], user) {
-			if answer := c.inThread(r, id, text); answer != "" {
-				c.send(threads[id], answer)
+		for _, text := range c.read(th.ID, user) {
+			if answer := c.inThread(r, th, text); answer != "" {
+				c.send(th.ID, answer)
 			}
 		}
 	}
@@ -178,8 +192,8 @@ func (c *Chat) command(r runner.Runner, ch, project, text string) string {
 }
 
 // inThread answers a line in the thread of task id. Text that is not a command goes to the task's last session.
-func (c *Chat) inThread(r runner.Runner, id, text string) string {
-	t, err := r.Store.Get(id)
+func (c *Chat) inThread(r runner.Runner, th discord.Thread, text string) string {
+	t, err := r.Store.Get(th.Task)
 	if err != nil {
 		return "This task is gone: " + err.Error()
 	}
@@ -195,11 +209,15 @@ func (c *Chat) inThread(r runner.Runner, id, text string) string {
 			return "I do not know " + text + ". !help lists the commands."
 		}
 	}
-	last, err := r.Pick(t, 0)
-	if err != nil {
-		return "This task has no session yet. Start it with !run."
+	session := th.Session // a goal session's thread answers that session
+	if session == "" {
+		last, err := r.Pick(t, 0)
+		if err != nil {
+			return "This task has no session yet. Start it with !run."
+		}
+		session = last.SessionID
 	}
-	run, err := r.Tweak(t, []runner.Pick{{Session: last.SessionID, How: "continue"}}, text)
+	run, err := r.Tweak(t, []runner.Pick{{Session: session, How: "continue"}}, text)
 	if err != nil {
 		return "Not sent: " + err.Error()
 	}

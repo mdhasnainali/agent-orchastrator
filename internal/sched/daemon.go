@@ -150,7 +150,7 @@ func (d *Daemon) Tick() {
 				d.waiting[t.ID] = true
 				msg := fmt.Sprintf("%s waits: %d sessions are live (max_live_sessions)", t.Title, live)
 				d.Notify("orch · "+t.ID, msg)
-				d.post(t, 0, msg)
+				d.post(t, nil, msg)
 			}
 			continue
 		}
@@ -184,16 +184,17 @@ func baseBusy(runs []task.Run, state map[string]string) bool {
 }
 
 // post sends text to the task's Discord thread, tagged "[T12 run 5]" (or "[T12]" when run is 0).
-func (d *Daemon) post(t task.Task, run int, text string) {
+// post sends text about run r of task t (r may be nil) to Discord.
+func (d *Daemon) post(t task.Task, r *task.Run, text string) {
 	if d.Discord == nil {
 		return
 	}
-	d.Discord.Post(d.R.Cfg.Channel(t.Project), t, tagged(t, run, text))
+	d.Discord.Post(discord.Route(d.R.Cfg, t, r), tagged(t, r, text))
 }
 
-func tagged(t task.Task, run int, text string) string {
-	if run > 0 {
-		return fmt.Sprintf("[%s run %d] %s", t.ID, run, text)
+func tagged(t task.Task, r *task.Run, text string) string {
+	if r != nil && r.Run > 0 {
+		return fmt.Sprintf("[%s run %d] %s", t.ID, r.Run, text)
 	}
 	return "[" + t.ID + "] " + text
 }
@@ -218,7 +219,7 @@ func (d *Daemon) lastReply(sessionID string) string {
 func (d *Daemon) skip(t task.Task, why string) {
 	d.Log("%s skipped: %s", t.ID, why)
 	d.Notify("orch · "+t.ID, t.Title+": scheduled run skipped: "+why)
-	d.post(t, 0, t.Title+": scheduled run skipped: "+why)
+	d.post(t, nil, t.Title+": scheduled run skipped: "+why)
 	d.R.Store.AppendRun(t.ID, task.Run{At: d.Now().Format(time.RFC3339), Trigger: "schedule", Skipped: why})
 }
 
@@ -239,8 +240,8 @@ func (d *Daemon) notifyChanges(tasks []task.Task, state map[string]string) {
 			d.prev[r.SessionID] = now
 			if !d.seen && now == "blocked" { // waiting since before the daemon started: send it once
 				text := d.waitingText(t, r)
-				if !d.Discord.Sent(t.ID, tagged(t, r.Run, text)) {
-					d.post(t, r.Run, text)
+				if !d.Discord.Sent(t.ID, tagged(t, &r, text)) {
+					d.post(t, &r, text)
 				}
 				continue
 			}
@@ -248,7 +249,7 @@ func (d *Daemon) notifyChanges(tasks []task.Task, state map[string]string) {
 				continue
 			}
 			if old == "" {
-				d.post(t, r.Run, t.Title+": started")
+				d.post(t, &r, t.Title+": started")
 			}
 			if word := map[string]string{"blocked": "needs you", "done": "is ready", "failed": "failed"}[now]; word != "" {
 				text := goal.Body(t, r, word)
@@ -256,7 +257,7 @@ func (d *Daemon) notifyChanges(tasks []task.Task, state map[string]string) {
 				if reply := d.lastReply(r.SessionID); reply != "" && now != "failed" {
 					text += "\n\n" + reply
 				}
-				d.post(t, r.Run, text)
+				d.post(t, &r, text)
 			}
 		}
 	}

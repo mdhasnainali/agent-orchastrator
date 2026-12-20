@@ -1,4 +1,5 @@
-// Package discord posts task news to Discord: one thread per task, in its project's channel.
+// Package discord posts task news to Discord: a channel per project and per goal, with a thread per task
+// (per session, for a goal), and the default channel for the rest.
 // The rules are in docs/08-goals-and-discord.md.
 package discord
 
@@ -44,21 +45,64 @@ type Bot struct {
 }
 
 type post struct {
-	channel string
-	t       task.Task
-	text    string
+	to   To
+	text string
 }
 
-// thread is where a task's messages go. Channel is kept so a task that moves to another channel gets a new thread.
+// To says where a message goes. Route makes it.
+type To struct {
+	Channel    string // a channel id; "" makes the channel Name in Guild once, kept under the key Own
+	Guild      string
+	Own        string // "project:<name>" or "goal:<task id>"
+	Name       string
+	Thread     string // the key of the thread; "" posts in the channel itself
+	ThreadName string
+	Task       string // a reply here goes to this task
+	Session    string // and to this session; "" means the task's last session
+}
+
+// thread is a thread orch made. Channel is kept so a task that moves to another channel gets a new thread.
 type thread struct {
-	Channel string `json:"channel"`
-	Thread  string `json:"thread"`
+	Channel string    `json:"channel"`
+	Thread  string    `json:"thread"`
+	Task    string    `json:"task,omitempty"`    // "" in old files: the key is the task id
+	Session string    `json:"session,omitempty"` // a goal session's own thread
+	Made    time.Time `json:"made,omitzero"`
+}
+
+// Thread is a thread to read replies from.
+type Thread struct {
+	ID, Task, Session string
+	Made              time.Time
+}
+
+// Route says where news of run r of task t goes (r may be nil). A goal gets its own channel with one thread
+// per session; a project its own channel with one thread per task; other tasks a thread in the default channel.
+// A channel is made only when guild_id is set; a project's discord_channel wins.
+func Route(cfg config.Config, t task.Task, r *task.Run) To {
+	d := cfg.Discord
+	to := To{Channel: d.DefaultChannel, Thread: t.ID, ThreadName: t.ID + " · " + t.Title, Task: t.ID}
+	switch p, ok := cfg.Projects[t.Project]; {
+	case t.Kind == "goal" && d.GuildID != "":
+		to = To{Guild: d.GuildID, Own: "goal:" + t.ID, Name: task.Slug(t.Title), Task: t.ID}
+		if r != nil && r.SessionID != "" {
+			at, _ := time.Parse(time.RFC3339, r.At)
+			to.Thread, to.Session = t.ID+"/"+r.SessionID, r.SessionID
+			to.ThreadName = fmt.Sprintf("Run %d · %s", r.Run, at.Local().Format("Mon 2 Jan"))
+		}
+	case ok && p.DiscordChannel != "":
+		to.Channel = p.DiscordChannel
+	case ok && d.GuildID != "":
+		to.Channel, to.Guild, to.Own, to.Name = "", d.GuildID, "project:"+t.Project, task.Slug(t.Project)
+	}
+	return to
 }
 
 type state struct {
-	Threads map[string]thread `json:"threads"` // task id -> its thread
-	Cursors map[string]string `json:"cursors"` // channel or thread id -> the newest message id already read
-	Last    map[string]string `json:"last"`    // task id -> hash of the last message sent to its thread
+	Threads  map[string]thread `json:"threads"`  // thread key (task id, or task id/session for a goal) -> its thread
+	Channels map[string]string `json:"channels"` // "project:<name>" or "goal:<task id>" -> the channel orch made
+	Cursors  map[string]string `json:"cursors"`  // channel or thread id -> the newest message id already read
+	Last     map[string]string `json:"last"`     // task id -> hash of the last message sent to its thread
 }
 
 // Message is one Discord message, as far as orch needs it.
@@ -101,44 +145,67 @@ func (b *Bot) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case p := <-b.queue:
-				if err := b.Deliver(p.channel, p.t, p.text); err != nil {
-					b.Log("discord: %s: %v", p.t.ID, err)
+				if err := b.Deliver(p.to, p.text); err != nil {
+					b.Log("discord: %s: %v", p.to.Task, err)
 				}
 			}
 		}
 	}()
 }
 
-// Post queues text for the thread of task t in channel. An empty channel sends nothing.
-func (b *Bot) Post(channel string, t task.Task, text string) {
-	if b == nil || channel == "" {
+// Post queues text for to. A place with no channel and no server sends nothing.
+func (b *Bot) Post(to To, text string) {
+	if b == nil || to.Channel == "" && to.Guild == "" {
 		return
 	}
 	select {
-	case b.queue <- post{channel, t, text}:
+	case b.queue <- post{to, text}:
 	default:
-		b.Log("discord: queue full, dropped a message for %s", t.ID)
+		b.Log("discord: queue full, dropped a message for %s", to.Task)
 	}
 }
 
-// Deliver sends text to the thread of task t now, and makes the thread when it is missing or gone.
-func (b *Bot) Deliver(channel string, t task.Task, text string) error {
+// Deliver sends text to to now. It makes the channel and the thread when they are missing or were deleted.
+func (b *Bot) Deliver(to To, text string) error {
 	for try := 0; try < 2; try++ {
-		id, err := b.threadOf(channel, t)
-		if err != nil {
-			return err
+		id, err := b.channelOf(to)
+		if err == nil && to.Thread != "" {
+			id, err = b.threadOf(id, to)
 		}
-		msg, err := b.Send(id, text)
 		if err == nil {
-			b.startCursor(id, msg) // a reply that comes before the first poll is still read
-			b.remember(t.ID, text)
+			var msg string
+			if msg, err = b.Send(id, text); err == nil {
+				b.startCursor(id, msg) // a reply that comes before the first poll is still read
+				b.remember(to.Task, text)
+			}
 		}
 		if !errors.Is(err, ErrNotFound) {
 			return err
 		}
-		b.forget(t.ID) // deleted by hand: the next try makes a new one
+		b.forget(to) // deleted by hand: the next try makes a new one
 	}
 	return ErrNotFound
+}
+
+// channelOf is the channel id of to, made on the server when orch has none yet.
+func (b *Bot) channelOf(to To) (string, error) {
+	if to.Channel != "" {
+		return to.Channel, nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	st := b.load()
+	if id := st.Channels[to.Own]; id != "" {
+		return id, nil
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := b.call("POST", "/guilds/"+to.Guild+"/channels", map[string]any{"name": to.Name, "type": 0}, &out); err != nil {
+		return "", fmt.Errorf("make channel %s (the bot needs Manage Channels): %w", to.Name, err)
+	}
+	st.Channels[to.Own] = out.ID
+	return out.ID, b.save(st)
 }
 
 // Send posts one message and returns its id. Long text is cut to Discord's limit. Mentions never ping anyone.
@@ -154,14 +221,14 @@ func (b *Bot) Send(channel, text string) (string, error) {
 	return out.ID, err
 }
 
-func (b *Bot) threadOf(channel string, t task.Task) (string, error) {
+func (b *Bot) threadOf(channel string, to To) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	st := b.load()
-	if th, ok := st.Threads[t.ID]; ok && th.Channel == channel {
+	if th, ok := st.Threads[to.Thread]; ok && th.Channel == channel {
 		return th.Thread, nil
 	}
-	name := []rune(t.ID + " · " + t.Title)
+	name := []rune(to.ThreadName)
 	if len(name) > 100 {
 		name = name[:100]
 	}
@@ -172,27 +239,50 @@ func (b *Bot) threadOf(channel string, t task.Task) (string, error) {
 		map[string]any{"name": string(name), "type": publicType, "auto_archive_duration": archiveMin}, &out); err != nil {
 		return "", fmt.Errorf("make thread in channel %s: %w", channel, err)
 	}
-	st.Threads[t.ID] = thread{channel, out.ID}
+	st.Threads[to.Thread] = thread{channel, out.ID, to.Task, to.Session, time.Now()}
 	return out.ID, b.save(st)
 }
 
-func (b *Bot) forget(id string) {
+// forget drops the thread of to, and the channel orch made for it: one of them was deleted by hand.
+// shortcut: it cannot tell which one is gone, so a deleted thread also costs a new channel lookup; fine while rare.
+func (b *Bot) forget(to To) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	st := b.load()
-	delete(st.Threads, id)
+	if to.Thread != "" {
+		delete(st.Threads, to.Thread)
+	}
+	if to.Thread == "" || to.Own != "" && !b.exists(st.Channels[to.Own]) {
+		delete(st.Channels, to.Own)
+	}
 	b.save(st)
 }
 
-// Threads maps task id to thread id.
-func (b *Bot) Threads() map[string]string {
+// exists asks Discord whether a channel is still there. Callers hold b.mu.
+func (b *Bot) exists(channel string) bool {
+	return channel != "" && !errors.Is(b.call("GET", "/channels/"+channel, nil, &struct{}{}), ErrNotFound)
+}
+
+// Threads lists the threads orch made, to read replies from.
+func (b *Bot) Threads() []Thread {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	out := map[string]string{}
-	for id, th := range b.load().Threads {
-		out[id] = th.Thread
+	var out []Thread
+	for key, th := range b.load().Threads {
+		t := Thread{ID: th.Thread, Task: th.Task, Session: th.Session, Made: th.Made}
+		if t.Task == "" {
+			t.Task = key
+		}
+		out = append(out, t)
 	}
 	return out
+}
+
+// Made maps "project:<name>" and "goal:<task id>" to the channels orch made.
+func (b *Bot) Made() map[string]string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.load().Channels
 }
 
 // Poll returns the messages that came after the last call, oldest first. The first call on a channel only
@@ -268,6 +358,9 @@ func (b *Bot) load() state {
 	}
 	if st.Threads == nil {
 		st.Threads = map[string]thread{}
+	}
+	if st.Channels == nil {
+		st.Channels = map[string]string{}
 	}
 	if st.Cursors == nil {
 		st.Cursors = map[string]string{}
