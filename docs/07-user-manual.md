@@ -326,11 +326,11 @@ The scheduler (`orch daemon`) reads `config.yaml` once, when it starts. After yo
 
 ## 9e2. Reports and heads-up
 
-Every task session (not goals) gets one extra rule, through `--append-system-prompt`: end the last reply with a `## Summary` (what changed, how it worked before, how it works now, 3 to 6 lines) and a `## Heads up` list (risks, follow-ups, what was not checked).
+Every task session (not goals) gets one extra rule, through `--append-system-prompt`: end the last reply with a `## Summary`, a `## Corner cases` list and a `## Heads up` list, written for a developer who will not read the code. The summary is about behavior and design, never files: how the app behaved before and how it behaves now, and any new pattern, component or responsibility ("a new PaymentAdapter now owns talking to Stripe"), in 3 to 6 lines. Corner cases: what the change handles and what it does not. Heads up: risks, follow-ups, what was not checked.
 
 When a run finishes, orch copies them into two Markdown files:
 
-- `~/.config/orch/tasks/reports/T12.md`: one section per finished run, with its summary and heads-up.
+- `~/.config/orch/tasks/reports/T12.md`: one section per finished run, with its summary, corner cases and heads-up.
 - `~/.config/orch/tasks/reports/T12-heads-up.md`: only the heads-up items, newest last.
 
 The daemon writes them. When the daemon is off, the TUI writes them. A run is written once; a reply that continues a session adds a new section. If Claude wrote no summary, the section keeps its last reply instead.

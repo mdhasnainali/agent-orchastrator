@@ -1,4 +1,5 @@
-// Package report keeps what each finished run of a task did: a short summary and its heads-up items.
+// Package report keeps what each finished run of a task did: a short behavior and design summary, its corner
+// cases and its heads-up items.
 // Claude writes them at the end of its last reply (Instructions); orch copies them into Markdown files
 // in <tasks_dir>/reports. The rules are in docs/07-user-manual.md, "Reports and heads-up".
 package report
@@ -15,10 +16,13 @@ import (
 )
 
 // Instructions are added to the system prompt of every task session (not goals).
-const Instructions = `When you have finished the task, end your final reply with these two sections, exactly with these headings:
+const Instructions = `When you have finished the task, end your final reply with these three sections, exactly with these headings. Write them for a developer who will not read the code.
 
 ## Summary
-3 to 6 short lines: what you changed, how it behaved before, and how it behaves now.
+3 to 6 short lines about behavior and design, not code. How the application behaved before and how it behaves now. Name any design change: a new pattern, component or responsibility, for example "a new PaymentAdapter now owns talking to Stripe". Never list files, functions or line changes.
+
+## Corner cases
+One "- " line per edge case: what the change handles, and what it does not. Write "- None" when there is nothing.
 
 ## Heads up
 One "- " line per thing I must know: risks, follow-up work, what you did not check. Write "- None" when there is nothing.`
@@ -49,7 +53,7 @@ func Record(tasksDir string, t task.Task, r task.Run, reply func(sessionID strin
 	if text == "" {
 		return nil // the transcript is not written yet: the next look tries again
 	}
-	summary, heads := Parse(text)
+	summary, corners, heads := Parse(text)
 	if summary == "" {
 		summary = "Claude wrote no summary. Its last reply:\n\n" + text
 	}
@@ -58,7 +62,8 @@ func Record(tasksDir string, t task.Task, r task.Run, reply func(sessionID strin
 		when = at.Local().Format("2006-01-02 15:04")
 	}
 	head := fmt.Sprintf("## Run %d · %s\n%s\n\n", r.Run, when, marker)
-	entry := head + "### Summary\n\n" + summary + "\n\n### Heads up\n\n" + or(heads, "- None") + "\n\n"
+	entry := head + "### Summary\n\n" + summary + "\n\n### Corner cases\n\n" + or(corners, "- None") +
+		"\n\n### Heads up\n\n" + or(heads, "- None") + "\n\n"
 	if err := add(reportFile, "# "+t.ID+" · "+t.Title+" · reports\n\nNewest last. One section per finished run.\n\n", entry); err != nil {
 		return err
 	}
@@ -73,9 +78,9 @@ func Record(tasksDir string, t task.Task, r task.Run, reply func(sessionID strin
 	return nil
 }
 
-// Parse cuts the Summary and Heads up sections out of a reply.
-func Parse(reply string) (summary, headsUp string) {
-	return section(reply, "summary"), section(reply, "heads up")
+// Parse cuts the Summary, Corner cases and Heads up sections out of a reply.
+func Parse(reply string) (summary, corners, headsUp string) {
+	return section(reply, "summary"), section(reply, "corner cases"), section(reply, "heads up")
 }
 
 // section is the text under the last heading called name, up to the next heading of the same or higher level.
