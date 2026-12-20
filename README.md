@@ -259,6 +259,8 @@ rm ~/.local/bin/orch
 
 Your tasks and settings stay in `~/.config/orch` and `~/.local/share/orch`. Delete those folders too if you want them gone. Your chats stay in Claude Code.
 
+From a copy of this repo, `scripts/uninstall-local.sh` does the same in one step: it stops and removes the scheduler service and deletes the binary. Add `--purge` to also delete the config and data folders; it asks first. Goal folders, repos and Claude chats are never touched.
+
 ## Build and install from your own copy
 
 To use your local changes without a release:
