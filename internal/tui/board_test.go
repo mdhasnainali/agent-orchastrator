@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -156,5 +157,24 @@ func TestPromptHistory(t *testing.T) {
 	press(a, "esc")
 	if a.mode != mMain || !a.onBoard() {
 		t.Error("esc must go back to the board")
+	}
+}
+
+// After a reload re-sorts the lists, the Board and Home cursors stay on the same task.
+func TestReloadKeepsBoardAndHomeSelection(t *testing.T) {
+	a := New(true)
+	soon, later := time.Now().Add(time.Hour), time.Now().Add(2*time.Hour)
+	a.tasks = []Task{{ID: "T1", Status: "todo", NextAt: soon}, {ID: "T2", Status: "todo", NextAt: later}}
+	a.rows = []Row{{Section: "UPCOMING", Task: 0, Sess: -1}, {Section: "UPCOMING", Task: 1, Sess: -1}}
+	a.boardCol, a.boardRow, a.homeCur = colTodo, 1, 1 // both on T2
+	restore := a.hold()
+	a.tasks[0].NextAt, a.tasks[1].NextAt = later, soon // T2 is now first
+	a.rows = []Row{{Section: "UPCOMING", Task: 1, Sess: -1}, {Section: "UPCOMING", Task: 0, Sess: -1}}
+	restore()
+	if t2, ok := a.boardTask(); !ok || a.tasks[t2].ID != "T2" {
+		t.Errorf("the board cursor must stay on T2, row %d", a.boardRow)
+	}
+	if r := a.visibleRows()[a.homeCur]; a.tasks[r.Task].ID != "T2" {
+		t.Errorf("the Home cursor must stay on T2, row %d", a.homeCur)
 	}
 }

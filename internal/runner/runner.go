@@ -416,11 +416,10 @@ func (r Runner) launch(t task.Task, trigger, fork string, sessions []claudecli.S
 }
 
 // startAll names the targets, makes their worktrees, then starts the sessions. The lead (the first target)
-// starts last, so the others already exist when it looks for them.
-// shortcut: a failure part way leaves the worktrees already made; the error lists them.
+// starts last, so the others already exist when it looks for them. A failure part way undoes the whole run.
 func (r Runner) startAll(t task.Task, run int, trigger string, targets []target) (task.Run, error) {
 	h := hash()
-	var made []string
+	var made []target // worktrees made for this run, with their repo folder in Repo
 	seen := map[string]bool{}
 	for i := range targets {
 		x := &targets[i]
@@ -440,10 +439,10 @@ func (r Runner) startAll(t task.Task, run int, trigger string, targets []target)
 			if x.Layout == LayoutBare || (x.Layout == LayoutClone && t.Isolate && DetectLayout(x.Dir) != "") {
 				dir, err := NewWorktree(x.Layout, x.Dir, x.Name)
 				if err != nil {
-					return task.Run{}, madeErr(err, made)
+					return task.Run{}, r.undo(t, run, targets, made, err)
 				}
+				made = append(made, target{Repo: x.Dir, Dir: dir, Name: x.Name})
 				x.Dir, x.Worktree = dir, true
-				made = append(made, dir)
 			}
 		}
 	}
@@ -460,18 +459,51 @@ func (r Runner) startAll(t task.Task, run int, trigger string, targets []target)
 		}
 		line, err := r.start(t, run, trigger, x, spec, "")
 		if err != nil {
-			return task.Run{}, madeErr(err, made)
+			return task.Run{}, r.undo(t, run, targets, made, err)
 		}
 		lead = line
 	}
 	return lead, nil
 }
 
-func madeErr(err error, made []string) error {
-	if len(made) == 0 {
-		return err
+// undo closes a run that failed part way: the sessions it started stop and leave Claude's list, its lines
+// leave the runs file, and the new worktrees and their branches are removed. They hold no work yet.
+// Sessions are found by name, so one that started but was not recorded is caught too.
+func (r Runner) undo(t task.Task, run int, targets []target, made []target, cause error) error {
+	if len(targets) < 2 && len(made) == 0 {
+		return cause // one session: nothing else was started
 	}
-	return fmt.Errorf("%w (worktrees already made: %s)", err, strings.Join(made, ", "))
+	names := map[string]bool{}
+	for _, x := range targets {
+		names[x.Name] = x.Name != ""
+	}
+	var left []string
+	sessions, _ := r.Claude.Agents()
+	for _, s := range sessions {
+		if !names[s.Name] {
+			continue
+		}
+		if live(s) {
+			r.Claude.Stop(s.ID)
+		}
+		if err := r.Claude.Rm(s.ID); err != nil {
+			left = append(left, "session "+s.ID)
+		}
+	}
+	if err := r.Store.DropRun(t.ID, run); err != nil {
+		left = append(left, "runs file: "+err.Error())
+	}
+	for _, w := range made {
+		if _, err := sh(w.Repo, time.Minute, "git", "worktree", "remove", "--force", w.Dir); err != nil {
+			left = append(left, "worktree "+w.Dir)
+			continue
+		}
+		sh(w.Repo, 10*time.Second, "git", "branch", "-D", w.Name)
+	}
+	if len(left) > 0 {
+		return fmt.Errorf("%w. The run was undone, except: %s", cause, strings.Join(left, ", "))
+	}
+	return fmt.Errorf("%w. The run was undone: its other sessions were stopped and its worktrees removed", cause)
 }
 
 // peerPrompt is what session i of a multi-repo run is told. The lead gets the task prompt and the names of the others.

@@ -398,7 +398,14 @@ func (f *Form) Fields() []Field {
 	projects := []Opt{{"No project", "", "The task works in the folder you type below."}}
 	for _, n := range f.Cfg.ProjectNames() {
 		p, _ := f.Cfg.Project(n)
-		projects = append(projects, Opt{n, n, strings.Join(p.RepoNames(), ", ")})
+		names, hint := p.RepoNames(), "This project has no repo yet."
+		switch {
+		case len(names) == 1:
+			hint = "Runs in " + p.Repos[names[0]].Path + "."
+		case len(names) > 1:
+			hint = fmt.Sprintf("%d repos: %s. Tick the ones this task needs below.", len(names), strings.Join(names, ", "))
+		}
+		projects = append(projects, Opt{n, n, hint + " New tasks take its model, effort and permission."})
 	}
 	perms := append([]Opt{}, permissions...)
 	if f.Cfg.AllowBypassPermissions {
@@ -538,6 +545,26 @@ func (f *Form) Toggle(fl Field, i int) {
 
 // Set stores a value. Changing the project moves model, effort and permission to the new project's
 // defaults, but only the ones you have not changed.
+// Choosing a template loads its text only while the prompt is empty or still the text of the old template.
+// yours reports whether the prompt holds text you wrote: not empty, and not the text of template name.
+func (f *Form) yours(name string) bool {
+	p := strings.TrimSpace(f.Vals["prompt"])
+	return p != "" && p != strings.TrimSpace(f.templateText(name))
+}
+
+// Yours reports whether choosing another template would replace text you wrote.
+func (f *Form) Yours(name string) bool { return f.yours(name) }
+
+func (f *Form) templateText(name string) string {
+	if name == "" || f.TemplateText == nil {
+		return ""
+	}
+	return f.TemplateText(name)
+}
+
+// LoadTemplate puts the text of the chosen template in the prompt; Blank empties it.
+func (f *Form) LoadTemplate() { f.Vals["prompt"] = f.templateText(f.Vals["template"]) }
+
 func (f *Form) Set(id, val string) {
 	old := f.Vals[id]
 	if id != "model_family" {
@@ -552,8 +579,8 @@ func (f *Form) Set(id, val string) {
 			f.Vals["model"] = f.firstOf(val)
 		}
 	case "template":
-		if val != "" && f.TemplateText != nil {
-			f.Vals["prompt"] = f.TemplateText(val)
+		if !f.yours(old) { // your own text is never replaced here: the app asks first (LoadTemplate)
+			f.LoadTemplate()
 		}
 	case "project":
 		if old == val {
@@ -632,8 +659,13 @@ func (f *Form) Check() (hint string, err error) {
 	v := f.Vals
 	switch v["when"] {
 	case "once":
-		if _, e := time.ParseInLocation("2006-01-02T15:04", strings.Replace(strings.TrimSpace(v["once_at"]), " ", "T", 1), time.Local); e != nil {
+		at, e := time.ParseInLocation("2006-01-02T15:04", strings.Replace(strings.TrimSpace(v["once_at"]), " ", "T", 1), time.Local)
+		if e != nil {
 			return "", problem("once_at", "the date and time must look like 2026-12-14 09:00")
+		}
+		// a time already saved may be past (the task ran); a new or changed one must still come
+		if at.Format("2006-01-02T15:04") != f.In.At && !at.After(time.Now()) {
+			return "", problem("once_at", "%s has passed, so it would never run. Pick a later time, or Run now", at.Format("2006-01-02 15:04"))
 		}
 	case "repeat":
 		if v["repeat"] != "custom" {

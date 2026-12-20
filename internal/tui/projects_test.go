@@ -14,6 +14,7 @@ import (
 	"orch/internal/config"
 	"orch/internal/form"
 	"orch/internal/runner"
+	"orch/internal/task"
 )
 
 // typeInto types text into the focused text field of the project form.
@@ -201,5 +202,40 @@ func TestProjectPage(t *testing.T) {
 	press(a, "enter", "3")
 	if a.tab != tabTasks || a.projOpen != "" || len(a.visibleTasks()) != all {
 		t.Errorf("the Tasks tab shows every task again: tab=%d tasks=%d", a.tab, len(a.visibleTasks()))
+	}
+}
+
+// Renaming a repo in the project form renames it in the tasks that use it, the lead too.
+func TestRepoRenameFollowsTasks(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	be, fe := t.TempDir(), t.TempDir()
+	if _, err := config.SaveProject("", "shop", config.Project{Repos: map[string]config.Repo{"be": {Path: be}, "fe": {Path: fe}}}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := config.Load()
+	store := task.Store{Dir: cfg.TasksDir}
+	tk := task.Task{Title: "Field", Project: "shop", Repos: []string{"fe", "be"}, Lead: "be", Prompt: "p"}
+	other := task.Task{Title: "Front", Project: "shop", Repos: []string{"fe"}, Prompt: "p"}
+	store.Save(&tk)
+	store.Save(&other)
+	a := NewLive(Live{R: runner.New(cfg)})
+	a.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	a.Update(a.load()())
+	press(a, "2", "e")
+	id := form.RepoID(0, "name") // repos are listed by name: be first
+	a.pe.cur = id
+	a.pe.f.Set(id, "backend")
+	a.pe.input(id).set("backend")
+	a.pe.cur = idSave
+	press(a, "enter")
+	if a.mode != mMain {
+		t.Fatalf("save failed: %q", a.pe.err)
+	}
+	got, _ := store.Get(tk.ID)
+	if strings.Join(got.Repos, ",") != "fe,backend" || got.Lead != "backend" {
+		t.Errorf("task repos %v lead %q, want fe,backend and backend", got.Repos, got.Lead)
+	}
+	if o, _ := store.Get(other.ID); strings.Join(o.Repos, ",") != "fe" {
+		t.Errorf("a task without the repo must stay: %v", o.Repos)
 	}
 }

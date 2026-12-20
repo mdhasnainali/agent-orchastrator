@@ -360,7 +360,7 @@ func (a *App) projectKey(m tea.KeyPressMsg) tea.Cmd {
 		}
 		lines = append(lines, a.p.Plain("It is removed from config.yaml. You cannot undo this."), a.p.Plain("Your repo folders stay."))
 		a.overlay, a.yes = oDeleteProject, false
-		a.ask = &confirm{"Delete project", lines, "Yes, delete it", func() tea.Cmd { return a.deleteProject(name) }}
+		a.ask = &confirm{"Delete project", lines, "Yes, delete it", func() tea.Cmd { return a.deleteProject(name) }, nil}
 	}
 	return nil
 }
@@ -607,13 +607,27 @@ func (a *App) projectWrite() tea.Cmd {
 	if pe.f.Old != "" && a.projOpen == pe.f.Old {
 		a.projOpen = name
 	}
-	if pe.f.Old != "" && pe.f.Old != name { // a rename: the tasks of the project follow it
+	if pe.f.Old != "" { // the tasks of the project follow a new project name and new repo names
+		renames := pe.f.Renames()
 		for _, t := range a.src {
-			if t.Project == pe.f.Old {
-				t.Project = name
-				if err := a.live.R.Store.Save(&t); err != nil {
-					a.fail = "project renamed, but " + t.ID + " still names " + pe.f.Old + ": " + err.Error()
+			if t.Project != pe.f.Old {
+				continue
+			}
+			changed := t.Project != name
+			t.Project, t.Repos = name, slices.Clone(t.Repos)
+			for i, r := range t.Repos {
+				if n, ok := renames[r]; ok {
+					t.Repos[i], changed = n, true
 				}
+			}
+			if n, ok := renames[t.Lead]; ok {
+				t.Lead, changed = n, true
+			}
+			if !changed {
+				continue
+			}
+			if err := a.live.R.Store.Save(&t); err != nil {
+				a.fail = "project saved, but " + t.ID + " still names the old project or repos: " + err.Error()
 			}
 		}
 	}
@@ -632,11 +646,12 @@ func (a *App) projectEditView(h int) string {
 		lw = a.w - sideW
 	}
 	lines, focus := a.projectLines(lw - 4)
-	left := a.p.Panel(pe.title, window(lines, focus, h-2), lw, h, true)
+	label, hint := a.projectHelp()
+	left := a.formBody(pe.title, lines, focus, label, hint, lw, h, wide)
 	if !wide {
 		return left
 	}
-	return ui.Beside(left, a.p.Panel("Summary", a.projectEditSummary(sideW-5), sideW-1, h, false))
+	return ui.Beside(left, a.formSide(label, hint, a.projectEditSummary(sideW-5), h))
 }
 
 func (a *App) rule(name string, cw int) string {
@@ -720,14 +735,6 @@ func (a *App) projectLines(cw int) (lines []string, focus int) {
 			}
 			lines = append(lines, mark+strings.Repeat(" ", formLabelW)+" "+button)
 		}
-		if focused {
-			hint := f.HintFor(fl)
-			for _, l := range strings.Split(ansi.Wrap(hint, max(vw, 10), ""), "\n") {
-				if l != "" {
-					lines = append(lines, pad+a.p.Fg(a.hintColor(hint)).Render(l))
-				}
-			}
-		}
 	}
 	lines = append(lines, "")
 	button := func(id, label string) string {
@@ -738,6 +745,22 @@ func (a *App) projectLines(cw int) (lines []string, focus int) {
 		return a.p.Muted("[ " + label + " ]")
 	}
 	return append(lines, pad+button(idSave, "Save")+"  "+button(idCancel, "Cancel")), focus
+}
+
+// projectHelp is the name and the help text of the project or goal form row you are on.
+func (a *App) projectHelp() (label, hint string) {
+	pe := a.pe
+	switch pe.cur {
+	case idSave:
+		return "Save", "Saves the " + pe.noun + ". The summary below says if a value is still needed."
+	case idCancel:
+		return "Cancel", "Closes the form. What you typed is not saved."
+	}
+	fl, ok := pe.field(pe.cur)
+	if !ok {
+		return "", ""
+	}
+	return fl.Label, pe.ed.HintFor(fl)
 }
 
 func (a *App) projectEditSummary(w int) []string {

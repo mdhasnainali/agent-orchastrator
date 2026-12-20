@@ -284,3 +284,30 @@ func TestGoalDeleteSaysWhatGoes(t *testing.T) {
 		t.Error("the default answer must be No")
 	}
 }
+
+// When the goal cannot be made, the form opens again with what you typed and the error.
+func TestGoalFormComesBackOnFailure(t *testing.T) {
+	a, _ := goalApp(t)
+	file := filepath.Join(t.TempDir(), "afile")
+	os.WriteFile(file, []byte("x"), 0o644)
+	press(a, "5", "n")
+	for id, v := range map[string]string{"title": "Book", "dir": filepath.Join(file, "sub"), "pdf": file, "plan": "no"} {
+		a.pe.g.Set(id, v)
+		if in := a.pe.input(id); in != nil {
+			in.set(v)
+		}
+	}
+	a.pe.cur = idSave
+	cmd := a.projectEditKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if a.mode != mMain || cmd == nil {
+		t.Fatalf("save closes the form and works in the background: mode=%v", a.mode)
+	}
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		msg = batch[len(batch)-1]()
+	}
+	a.Update(msg)
+	if a.mode != mProject || a.pe == nil || a.pe.err == "" || a.pe.g.Val("title") != "Book" {
+		t.Fatalf("the form must come back with the text and the error: mode=%v pe=%+v", a.mode, a.pe)
+	}
+}

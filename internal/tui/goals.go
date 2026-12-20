@@ -335,10 +335,10 @@ func (a *App) goalSave() tea.Cmd {
 	a.goTab(tabGoals)
 	made := func() tea.Msg {
 		if err := goal.New(g.Dir, g.PDF, g.Title, g.Every, g.Notes); err != nil {
-			return actionMsg{err: err}
+			return actionMsg{err: err, goal: pe}
 		}
 		if err := R.Store.Save(&t); err != nil {
-			return actionMsg{err: err}
+			return actionMsg{err: err, goal: pe}
 		}
 		if goal.Read(g.Dir).Planned { // a folder that already has a plan needs no plan task
 			return actionMsg{toast: fmt.Sprintf("Made %s · %s. Sessions run %s.", t.ID, t.Title, goal.Describe(schedule))}
@@ -395,6 +395,6 @@ func (a *App) askTrust(t task.Task) tea.Cmd {
 		cmd := a.live.R.Claude.Interactive()
 		cmd.Dir = dir
 		return tea.ExecProcess(cmd, func(error) tea.Msg { return a.runGoal(t, "")() })
-	}}
+	}, nil}
 	return nil
 }

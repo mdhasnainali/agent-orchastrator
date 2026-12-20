@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -359,24 +360,20 @@ func recent(r runner.Runner, id string) bool {
 	return err == nil && time.Since(at) < threadDays*24*time.Hour
 }
 
-// draft asks Claude to turn your words into a task, and keeps it until !yes.
+// draft asks Claude to turn your words into a whole task: project, repos, lead, model, effort, schedule and
+// prompt. orch checks every value against config.yaml, shows the task, and keeps it until !yes.
 func (c *Chat) draft(r runner.Runner, ch, project, words string) string {
-	names := r.Cfg.ProjectNames()
-	input := fmt.Sprintf("Projects: %s\nRequest: %s", or(strings.Join(names, ", "), "(none)"), words)
-	if project != "" {
-		input = fmt.Sprintf("Project: %s (use this one)\nRequest: %s", project, words)
-	}
 	ask := c.Ask
 	if ask == nil {
 		ask = func(r runner.Runner, system, input string) (string, error) {
 			return r.Claude.Ask(r.Cfg.OptimizerModel, system, input)
 		}
 	}
-	out, err := ask(r, draftText, input)
+	out, err := ask(r, draftText, draftInput(r.Cfg, project, words))
 	if err != nil {
 		return "Claude could not make a draft: " + err.Error()
 	}
-	t, err := parseDraft(r.Cfg, out)
+	t, notes, err := parseDraft(r.Cfg, project, out)
 	if err != nil {
 		return "Claude's draft was not usable: " + err.Error()
 	}
@@ -385,40 +382,113 @@ func (c *Chat) draft(r runner.Runner, ch, project, words string) string {
 		return fmt.Sprintf("The draft has a problem: %v. Send !new again with more detail.", err)
 	}
 	c.drafts[ch] = t
-	where := "Project: " + t.Project
-	if t.Project == "" {
-		where = "Folder: " + t.Dir
-	}
-	text := fmt.Sprintf("Draft task. Reply !yes to save it, !no to drop it, or !new to try again.\nTitle: %s\n%s\nSchedule: %s\nPrompt:\n%s",
-		t.Title, where, or(t.Schedule, "none, you start it with !run"), t.Prompt)
 	if hint != "" {
-		text += "\nNote: " + hint
+		notes = append(notes, hint)
 	}
-	return text
+	return showDraft(t, notes)
 }
 
-// parseDraft reads Claude's JSON into a task with the form's defaults. It never takes bypassPermissions.
-func parseDraft(cfg config.Config, out string) (task.Task, error) {
+// draftInput tells Claude what it may choose from: the projects with their repos and defaults, the models.
+func draftInput(cfg config.Config, project, words string) string {
+	var b strings.Builder
+	names := cfg.ProjectNames()
+	if project != "" {
+		names = []string{project}
+		fmt.Fprintf(&b, "Use project %s.\n", project)
+	}
+	b.WriteString("Projects:\n")
+	if len(names) == 0 {
+		b.WriteString("(none)\n")
+	}
+	for _, n := range names {
+		p, _ := cfg.Project(n)
+		fmt.Fprintf(&b, "- %s (default model %s, effort %s)\n", n, or(p.Model, "Claude's own"), or(p.Effort, "Claude's own"))
+		for _, repo := range p.RepoNames() {
+			fmt.Fprintf(&b, "  - repo %s: %s\n", repo, p.Repos[repo].Path)
+		}
+	}
+	if len(cfg.Models) > 0 {
+		fmt.Fprintf(&b, "Models: %s\n", strings.Join(cfg.Models, ", "))
+	}
+	fmt.Fprintf(&b, "Efforts: %s\nRequest: %s", strings.Join(draftEfforts, ", "), words)
+	return b.String()
+}
+
+var draftEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+// parseDraft reads Claude's JSON into a task with the form's defaults. In a project channel the project is
+// that channel's. A value that config.yaml does not allow is replaced by the default, and notes say so.
+// It never takes bypassPermissions.
+func parseDraft(cfg config.Config, project, out string) (task.Task, []string, error) {
 	start, end := strings.Index(out, "{"), strings.LastIndex(out, "}")
 	if start < 0 || end < start {
-		return task.Task{}, errors.New("no JSON object in the answer")
+		return task.Task{}, nil, errors.New("no JSON object in the answer")
 	}
-	var d struct{ Title, Project, Dir, Prompt, Schedule string }
+	var d struct {
+		Title, Project, Dir, Prompt, Schedule, Lead, Model, Effort string
+		Repos                                                      []string
+	}
 	if err := json.Unmarshal([]byte(out[start:end+1]), &d); err != nil {
-		return task.Task{}, err
+		return task.Task{}, nil, err
+	}
+	if project != "" {
+		d.Project = project
 	}
 	t := task.Task{Title: strings.TrimSpace(d.Title), Project: d.Project, Prompt: strings.TrimSpace(d.Prompt),
 		Schedule: strings.TrimSpace(d.Schedule), Kind: "code", Status: "todo", Start: "new", Catchup: "skip",
 		Enabled: true, Created: time.Now().Format("2006-01-02")}
-	if p, ok := cfg.Project(d.Project); ok {
-		t.Model, t.Effort, t.Permission, t.Isolate = p.Model, p.Effort, p.Permission, true
-	} else {
+	var notes []string
+	p, ok := cfg.Project(d.Project)
+	if !ok {
 		t.Project, t.Dir = "", d.Dir
+		return t, notes, nil
 	}
+	t.Model, t.Effort, t.Permission, t.Isolate = p.Model, p.Effort, p.Permission, true
 	if t.Permission == "bypassPermissions" {
 		t.Permission = ""
 	}
-	return t, nil
+	if m := strings.TrimSpace(d.Model); m != "" && (len(cfg.Models) == 0 || slices.Contains(cfg.Models, m)) {
+		t.Model = m
+	}
+	if e := strings.TrimSpace(d.Effort); slices.Contains(draftEfforts, e) {
+		t.Effort = e
+	}
+	if all := p.RepoNames(); len(all) > 1 {
+		for _, n := range d.Repos {
+			if _, ok := p.Repos[n]; ok && !slices.Contains(t.Repos, n) {
+				t.Repos = append(t.Repos, n)
+			}
+		}
+		if len(t.Repos) == 0 {
+			t.Repos = all
+			notes = append(notes, "Claude picked no repo of "+t.Project+", so every repo is in.")
+		}
+		if len(t.Repos) > 1 && slices.Contains(t.Repos, d.Lead) {
+			t.Lead = d.Lead
+		}
+	}
+	return t, notes, nil
+}
+
+// showDraft is the whole task as it would be saved, so you can check it before !yes.
+func showDraft(t task.Task, notes []string) string {
+	lines := []string{"## Draft task", "Reply **!yes** to save it, **!no** to drop it, or **!new** to try again.", "",
+		"- Title: " + t.Title}
+	if t.Project == "" {
+		lines = append(lines, "- Folder: "+t.Dir)
+	} else {
+		lines = append(lines, "- Project: "+t.Project)
+		if len(t.Repos) > 0 {
+			lines = append(lines, "- Repos: "+strings.Join(t.RepoOrder(), ", ")+" (one session each; the first gets the prompt)")
+		}
+	}
+	lines = append(lines, "- Model: "+or(t.Model, "Claude's own"), "- Effort: "+or(t.Effort, "Claude's own"),
+		"- Permission: "+or(t.Permission, "Claude's own settings"),
+		"- Schedule: "+or(t.Schedule, "none, you start it with !run"), "", "## Prompt", t.Prompt)
+	for _, n := range notes {
+		lines = append(lines, "", "Note: "+n)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func or(s, fallback string) string {
@@ -450,9 +520,12 @@ const threadHelp = "In this thread:\n" +
 	"!retry: the same as sending \"retry\""
 
 const draftText = "You turn a short request into a task for a coding agent. Answer with one JSON object and nothing else: " +
-	`{"title": "...", "project": "...", "dir": "...", "prompt": "...", "schedule": "..."}. ` +
+	`{"title": "...", "project": "...", "repos": ["..."], "lead": "...", "dir": "...", "prompt": "...", "schedule": "...", "model": "...", "effort": "..."}. ` +
 	"title: under 60 characters. project: one of the given project names, or \"\" when none fits. " +
+	"repos: only the repos of that project the work needs to touch; [] when the project has one repo. " +
+	"lead: the repo whose session gets the prompt and tells the others what to do; \"\" for one repo. " +
 	"dir: an absolute folder only when project is \"\" and the request names one, else \"\". " +
 	"prompt: the instructions for the agent: the goal, where to look, what not to change, and how to check that the work is done; " +
 	"keep every constraint of the request and add no new requirements. " +
-	"schedule: a 5-field cron line when the request asks for a repeat or a time, else \"\"."
+	"schedule: a 5-field cron line when the request asks for a repeat or a time, else \"\". " +
+	"model and effort: \"\" to keep the project's default; set them only when the request asks, or the work is clearly much bigger or smaller, from the given lists."

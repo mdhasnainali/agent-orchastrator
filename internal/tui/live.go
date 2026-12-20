@@ -44,7 +44,8 @@ type actionMsg struct {
 	trust *task.Task // the run failed because Claude does not trust the folder: offer to fix it, then run this
 	toast string
 	err   error
-	form  *formUI // set when a save failed: the form to open again
+	form  *formUI   // set when a save failed: the form to open again
+	goal  *projEdit // the same for the goal form
 }
 type reloadMsg struct{ err error }
 
@@ -187,6 +188,10 @@ func (a *App) hold() func() {
 		r := rows[clamp(a.homeCur, len(rows))]
 		homeSel = taskID(r.Task) + "|" + sessOf(r.Task, r.Sess)
 	}
+	boardSel := ""
+	if t, ok := a.boardTask(); ok {
+		boardSel = taskID(t)
+	}
 	goalSel := ""
 	if rows := a.goalRows(); len(rows) > 0 {
 		goalSel = taskID(rows[clamp(a.goalCur, len(rows))])
@@ -221,6 +226,13 @@ func (a *App) hold() func() {
 			if key == homeSel {
 				a.homeCur = n
 				break
+			}
+		}
+		for c, ids := range a.boardCols() { // the card follows its task, also into another column
+			for n, i := range ids {
+				if a.tasks[i].ID == boardSel {
+					a.boardCol, a.boardRow = c, n
+				}
 			}
 		}
 		for n, i := range a.goalRows() {

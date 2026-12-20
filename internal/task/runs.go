@@ -54,6 +54,29 @@ func (s Store) NextRun(id string) int {
 	return max + 1
 }
 
+// DropRun removes the lines of run n, for a run that failed part way.
+func (s Store) DropRun(id string, n int) error {
+	runs, err := s.ReadRuns(id)
+	if err != nil {
+		return err
+	}
+	var keep []byte
+	for _, r := range runs {
+		if r.Run != n {
+			line, err := json.Marshal(r)
+			if err != nil {
+				return err
+			}
+			keep = append(append(keep, line...), '\n')
+		}
+	}
+	path := s.RunsPath(id)
+	if err := os.WriteFile(path+".tmp", keep, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
+
 // AppendRun adds one line.
 func (s Store) AppendRun(id string, r Run) error {
 	if r.At == "" {

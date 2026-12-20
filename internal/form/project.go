@@ -24,7 +24,7 @@ var (
 		{"Yes", "bare", "Worktrunk: a .git folder with one folder per branch next to it. Every run uses wt to make its worktree. A new remote is cloned this way."},
 		{"No", "clone", "A normal repo with one checkout. A task with Git worktree on makes its worktree in .claude/worktrees. A plain folder that is not a git repo runs in place."},
 	}
-	repoKeys = []string{"name", "source", "path", "remote", "layout", "prefix"}
+	repoKeys = []string{"name", "source", "path", "remote", "layout", "prefix", "was"} // was: the name when the form opened
 )
 
 const addRepo = "repo.add"
@@ -58,7 +58,7 @@ func NewProject(cfg config.Config, old string, detect func(folder string) string
 		r := p.Repos[n]
 		i := f.Repos
 		f.Repos++
-		f.Vals[RepoID(i, "name")], f.Vals[RepoID(i, "path")] = n, config.Tilde(r.Path)
+		f.Vals[RepoID(i, "name")], f.Vals[RepoID(i, "path")], f.Vals[RepoID(i, "was")] = n, config.Tilde(r.Path), n
 		f.Vals[RepoID(i, "source")], f.Vals[RepoID(i, "remote")] = "local", r.Remote
 		if r.Remote != "" {
 			f.Vals[RepoID(i, "source")] = "remote"
@@ -232,6 +232,17 @@ func (f *ProjectForm) repoName(i int) string {
 		return config.MainRepo
 	}
 	return n
+}
+
+// Renames maps the old name of each renamed repo to its new name, so tasks can follow.
+func (f *ProjectForm) Renames() map[string]string {
+	out := map[string]string{}
+	for i := 0; i < f.Repos; i++ {
+		if was := f.Vals[RepoID(i, "was")]; was != "" && was != f.repoName(i) {
+			out[was] = f.repoName(i)
+		}
+	}
+	return out
 }
 
 // Build makes the project from the values.

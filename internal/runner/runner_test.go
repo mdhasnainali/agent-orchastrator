@@ -2,6 +2,7 @@ package runner
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -282,5 +283,56 @@ esac
 	}
 	if _, err := os.Stat(folder); err != nil {
 		t.Error("the goal folder must stay")
+	}
+}
+
+// When the lead session of a 2-repo run fails to start, the run is undone: the peer session is stopped and
+// removed, no run line stays, and the worktrees and branches made for the run are gone.
+func TestFailedMultiRepoStartIsUndone(t *testing.T) {
+	dir := t.TempDir()
+	repo := func(name string) string {
+		p := filepath.Join(t.TempDir(), name)
+		for _, args := range [][]string{{"init", "-q", p}, {"-C", p, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"}} {
+			if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v %s", args, err, out)
+			}
+		}
+		return p
+	}
+	be, fe := repo("be"), repo("fe")
+	fake := filepath.Join(dir, "claude")
+	os.WriteFile(fake, []byte(`#!/bin/sh
+f="$FAKE_DIR/agents.json"
+case "$1" in
+  agents) cat "$f" 2>/dev/null || echo '[]' ;;
+  --bg) case "$3" in be-*) echo "lead broke" >&2; exit 1 ;; esac
+    echo '[{"id":"peer","cwd":"'"$PWD"'","kind":"background","startedAt":9999999999999,"sessionId":"sid-peer","name":"'"$3"'","state":"working"}]' > "$f" ;;
+  stop|rm) echo "$1 $2" >> "$FAKE_DIR/calls" ;;
+  *) exit 1 ;;
+esac
+`), 0o755)
+	t.Setenv("FAKE_DIR", dir)
+	cfg := config.Config{TasksDir: filepath.Join(dir, "tasks"), Projects: map[string]config.Project{"shop": {Repos: map[string]config.Repo{
+		"be": {Path: be, Prefix: "be", Layout: LayoutClone}, "fe": {Path: fe, Prefix: "fe", Layout: LayoutClone}}}}}
+	r := Runner{Cfg: cfg, Store: task.Store{Dir: cfg.TasksDir}, Claude: claudecli.Client{Path: fake}}
+	tk := task.Task{Title: "Field", Project: "shop", Repos: []string{"be", "fe"}, Prompt: "p", Isolate: true}
+	r.Store.Save(&tk)
+
+	_, err := r.Run(tk, "manual")
+	if err == nil || !strings.Contains(err.Error(), "lead broke") || !strings.Contains(err.Error(), "undone") {
+		t.Fatalf("err = %v", err)
+	}
+	if calls, _ := os.ReadFile(filepath.Join(dir, "calls")); string(calls) != "stop peer\nrm peer\n" {
+		t.Errorf("claude calls = %q, want the peer stopped and removed", calls)
+	}
+	if runs, _ := r.Store.ReadRuns(tk.ID); len(runs) != 0 {
+		t.Errorf("no run line may stay: %+v", runs)
+	}
+	for _, p := range []string{be, fe} {
+		out, _ := exec.Command("git", "-C", p, "worktree", "list").Output()
+		branches, _ := exec.Command("git", "-C", p, "branch").Output()
+		if strings.Count(string(out), "\n") != 1 || strings.Contains(string(branches), "field") {
+			t.Errorf("%s still has the run's worktree or branch:\n%s%s", p, out, branches)
+		}
 	}
 }

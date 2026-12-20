@@ -47,7 +47,7 @@ projects:
       ats: { path: ~/work/abc/ats, prefix: ats, layout: bare, remote: git@github.com:you/ats.git }   # layout (bare or clone) and remote are optional
 ```
 
-In a task, `repos: [be, fe]` starts one session per repo. The lead repo gets the prompt: pick it in the form as "Prompt to" (`lead: fe` in the file; empty means the first repo). The others wait for its message, then the sessions talk to each other by session name. Names look like `add-login-a1b2` (no prefix) and `fe-add-login-a1b2`. When two repos have no prefix, the second one gets its repo name in front, so the names differ. A task can also have no project: set `dir: /some/folder` instead. `orch doctor` shows if each repo is a bare repo or a normal clone. See docs/01-architecture.md, section 9b.
+In a task, `repos: [be, fe]` starts one session per repo. The lead repo gets the prompt: pick it in the form as "Prompt to" (`lead: fe` in the file; empty means the first repo). The others wait for its message, then the sessions talk to each other by session name. Names look like `add-login-a1b2` (no prefix) and `fe-add-login-a1b2`. When two repos have no prefix, the second one gets its repo name in front, so the names differ. A task can also have no project: set `dir: /some/folder` instead. `orch doctor` shows if each repo is a bare repo or a normal clone. If one session of a run fails to start, the whole run is undone: the sessions it already started are stopped and leave Claude's list, its lines leave the runs file, and the worktrees and branches made for it are removed. They hold no work yet. When you rename a repo in the project form, the tasks that use it get the new name in `repos:` and `lead:`; the folder and old runs stay. See docs/01-architecture.md, section 9b.
 
 Open `claude` once in each project folder and accept the trust question. Without this, `claude --bg` stops with `Workspace not trusted`.
 
@@ -75,10 +75,10 @@ orch task new
 
 The form opens inside the app, on one page. Fields that do not apply are hidden until you need them.
 
-- **Start from.** (New tasks, when you have templates.) Pick a saved prompt, or Blank.
+- **Start from.** (New tasks, when you have templates.) Pick a saved prompt, or Blank. While the prompt is empty or still the template's own text, it changes with your choice; Blank empties it. If you wrote your own text, a popup asks before it is replaced. The default is No, which keeps your text and the old choice.
 - **Title** and **Prompt.** Press `ctrl+e` to write the prompt in your editor. Press `ctrl+o` to ask Claude to improve it (uses a little quota). Press `ctrl+o` again to get your own text back.
 - **Project, Model, Effort, Permission, Allowed tools, Git worktree.** Pick with `←` `→`. When you change the project, the model, effort and permission you did not touch move to that project's settings.
-- **When.** Save only, Run now, Once, or Repeat. Once asks for a date and time. Repeat asks for every day, weekdays, every week (with the day) or your own cron line, then the time. "If missed" says what to do with a run that was missed because the machine was off.
+- **When.** Save only, Run now, Once, or Repeat. Once asks for a date and time; a new time must be later than now, or it would never run. Repeat asks for every day, weekdays, every week (with the day) or your own cron line, then the time. "If missed" says what to do with a run that was missed because the machine was off.
 
 On a wide window (120 columns or more) a Summary panel shows the task in plain words, the next run time, and the exact `claude` command. Move between fields with `tab` and `shift+tab` (or `↑` `↓`). Go to `[ Save ]` and press `enter`. Press `esc` or `ctrl+c` to cancel. If you changed something, `esc` asks first: press `esc` again to discard.
 

@@ -64,6 +64,7 @@ type confirm struct {
 	lines []string
 	yes   string
 	do    func() tea.Cmd
+	no    func() // optional: what No (or esc) undoes
 }
 
 type spinMsg struct{}
@@ -254,6 +255,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.err != nil && m.form != nil && a.mode != mForm { // the save failed: the form comes back with your text
 			a.fs, a.mode = m.form, mForm
 			m.form.err = strings.SplitN(m.err.Error(), "\n", 2)[0]
+			return a, nil
+		}
+		if m.err != nil && m.goal != nil && a.mode == mMain { // the goal was not made: its form comes back
+			a.pe, a.mode = m.goal, mProject
+			m.goal.err = strings.SplitN(m.err.Error(), "\n", 2)[0]
 			return a, nil
 		}
 		if m.trust != nil {

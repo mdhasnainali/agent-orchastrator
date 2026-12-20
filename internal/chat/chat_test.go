@@ -133,14 +133,14 @@ func TestChannelCommands(t *testing.T) {
 func TestNewDraft(t *testing.T) {
 	c, fake, r, _ := setup(t)
 	c.Ask = func(_ runner.Runner, _, input string) (string, error) {
-		if !strings.Contains(input, "Project: shop (use this one)") {
+		if !strings.Contains(input, "Use project shop.") || !strings.Contains(input, "repo main: ") {
 			t.Errorf("input: %q", input)
 		}
 		return "Here it is:\n```json\n" + `{"title":"Fix login","project":"shop","prompt":"Fix the login test.","schedule":"0 9 * * 1-5"}` + "\n```", nil
 	}
 	fake.say("shopch", "me", "!new fix login every weekday at 9")
 	c.Tick()
-	if got := fake.last("shopch"); !strings.HasPrefix(got, "Draft task.") || !strings.Contains(got, "Schedule: 0 9 * * 1-5") {
+	if got := fake.last("shopch"); !strings.HasPrefix(got, "## Draft task") || !strings.Contains(got, "Schedule: 0 9 * * 1-5") {
 		t.Fatalf("draft:\n%s", got)
 	}
 	fake.say("shopch", "me", "!yes")
@@ -153,6 +153,30 @@ func TestNewDraft(t *testing.T) {
 	c.Tick()
 	if got := fake.last("shopch"); !strings.HasPrefix(got, "There is no draft") {
 		t.Errorf("second !yes: %q", got)
+	}
+}
+
+// In a multi-repo project the draft takes Claude's repos and lead, but only real ones; the channel's project wins.
+func TestDraftPicksRepos(t *testing.T) {
+	cfg := config.Config{Models: []string{"sonnet", "opus"}, Projects: map[string]config.Project{
+		"shop": {Model: "sonnet", Repos: map[string]config.Repo{"be": {Path: "/be"}, "fe": {Path: "/fe"}, "ops": {Path: "/ops"}}}}}
+	in := draftInput(cfg, "shop", "add a field")
+	for _, want := range []string{"Use project shop.", "repo be: /be", "repo ops: /ops", "Models: sonnet, opus"} {
+		if !strings.Contains(in, want) {
+			t.Errorf("the input has no %q:\n%s", want, in)
+		}
+	}
+	out := `{"title":"Add field","project":"other","repos":["fe","be","nope"],"lead":"be","prompt":"p","model":"gpt","effort":"high"}`
+	tk, notes, err := parseDraft(cfg, "shop", out)
+	if err != nil || tk.Project != "shop" || strings.Join(tk.RepoOrder(), ",") != "be,fe" || tk.Model != "sonnet" || tk.Effort != "high" || len(notes) != 0 {
+		t.Fatalf("draft %+v, notes %v, err %v", tk, notes, err)
+	}
+	tk, notes, _ = parseDraft(cfg, "shop", `{"title":"x","repos":[],"prompt":"p"}`)
+	if len(tk.Repos) != 3 || len(notes) != 1 {
+		t.Errorf("no repo picked: want every repo and a note, got %v %v", tk.Repos, notes)
+	}
+	if text := showDraft(tk, notes); !strings.Contains(text, "- Repos: be, fe, ops") || !strings.Contains(text, "Note: Claude picked no repo") {
+		t.Errorf("the draft must show the repos and the note:\n%s", text)
 	}
 }
 

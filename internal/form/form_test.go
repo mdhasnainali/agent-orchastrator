@@ -374,3 +374,21 @@ func TestFormShowsReposAndFolder(t *testing.T) {
 		t.Errorf("Build = dir %q repos %v", tk.Dir, tk.Repos)
 	}
 }
+
+// A new Once time in the past is refused; a saved one that already passed can stay while you edit other fields.
+func TestOncePastRefused(t *testing.T) {
+	past := time.Now().Add(-time.Hour).Format("2006-01-02 15:04")
+	f := New(testCfg, task.Task{}, nil)
+	f.Vals["title"], f.Vals["prompt"], f.Vals["when"], f.Vals["once_at"] = "T", "p", "once", past
+	if _, err := f.Check(); err == nil || !strings.Contains(err.Error(), "has passed") {
+		t.Fatalf("a past time must be refused, err = %v", err)
+	}
+	f.Vals["once_at"] = time.Now().Add(time.Hour).Format("2006-01-02 15:04")
+	if _, err := f.Check(); err != nil && strings.Contains(err.Error(), "has passed") {
+		t.Fatalf("a later time is fine: %v", err)
+	}
+	old := New(testCfg, task.Task{ID: "T1", Title: "T", Prompt: "p", At: strings.Replace(past, " ", "T", 1)}, nil)
+	if _, err := old.Check(); err != nil && strings.Contains(err.Error(), "has passed") {
+		t.Fatalf("an unchanged saved time must not block an edit: %v", err)
+	}
+}

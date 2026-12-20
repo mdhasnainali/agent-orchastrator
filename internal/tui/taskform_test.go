@@ -1,9 +1,13 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"orch/internal/config"
 	"orch/internal/runner"
@@ -144,5 +148,60 @@ func TestToolsFieldTicksWithSpace(t *testing.T) {
 	press(a, "x") // x also toggles: untick it again
 	if got := a.fs.f.Vals["tools"]; got != "Read,Grep,Glob" {
 		t.Errorf("tools = %q", got)
+	}
+}
+
+// Choosing a template asks before it replaces a prompt you wrote; No keeps the text and the old choice.
+func TestTemplateAsksBeforeReplacing(t *testing.T) {
+	a, _ := formApp(t)
+	os.MkdirAll(config.TemplatesDir(), 0o755)
+	os.WriteFile(filepath.Join(config.TemplatesDir(), "brief.md"), []byte("Make a brief"), 0o644)
+	press(a, "n")
+	goTo(t, a, "template")
+	press(a, "right") // the prompt is empty: the template loads at once
+	if a.overlay != oNone || a.fs.f.Vals["prompt"] != "Make a brief" {
+		t.Fatalf("an empty prompt takes the template: overlay=%v prompt=%q", a.overlay, a.fs.f.Vals["prompt"])
+	}
+	press(a, "left") // still the template's own text: Blank empties it
+	if a.overlay != oNone || a.fs.f.Vals["prompt"] != "" {
+		t.Fatalf("Blank must empty an unchanged template prompt: %q", a.fs.f.Vals["prompt"])
+	}
+	a.fs.f.Vals["prompt"] = "my own words"
+	press(a, "right")
+	if a.overlay != oConfirm || a.yes {
+		t.Fatal("replacing your text must ask, with No as the default")
+	}
+	press(a, "n")
+	if a.fs.f.Vals["prompt"] != "my own words" || a.fs.f.Vals["template"] != "" {
+		t.Fatalf("No keeps the text and the old choice: %q %q", a.fs.f.Vals["prompt"], a.fs.f.Vals["template"])
+	}
+	press(a, "right", "y")
+	if a.fs.f.Vals["prompt"] != "Make a brief" || a.fs.area.Value() != "Make a brief" {
+		t.Fatalf("yes replaces the prompt: %q", a.fs.f.Vals["prompt"])
+	}
+}
+
+// Moving the cursor never moves the rows: the help of the field you are on has its own panel.
+func TestFormRowsStayWhileCursorMoves(t *testing.T) {
+	a, _ := formApp(t)
+	a.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	press(a, "n")
+	row := func(label string) int {
+		for i, l := range strings.Split(ansi.Strip(a.render()), "\n") {
+			if strings.Contains(l, label) {
+				return i
+			}
+		}
+		return -1
+	}
+	want := row("Save only")
+	for _, id := range []string{"title", "prompt", "project", "effort", "when"} {
+		goTo(t, a, id)
+		if got := row("Save only"); got != want {
+			t.Errorf("on %s the When row moved from line %d to %d", id, want, got)
+		}
+	}
+	if screen := ansi.Strip(a.render()); !strings.Contains(screen, "Help · When") {
+		t.Errorf("the help panel must name the field you are on:\n%s", screen)
 	}
 }

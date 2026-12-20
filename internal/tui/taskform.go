@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"image/color"
 	"os"
 	"os/exec"
 	"strings"
@@ -154,6 +155,24 @@ func newArea(a *App) textarea.Model {
 	return ta
 }
 
+// askTemplate asks before the chosen template replaces the prompt you wrote. No goes back to template was.
+func (a *App) askTemplate(fs *formUI, was string) tea.Cmd {
+	name := fs.f.Vals["template"]
+	if name == "" {
+		name = "Blank"
+	}
+	a.overlay, a.yes = oConfirm, false
+	a.ask = &confirm{"Replace the prompt", []string{
+		a.p.Strong("Replace your prompt with " + name + "?"),
+		a.p.Plain("The text you wrote in Prompt is lost."),
+		a.p.Plain("No keeps your text and the old choice.")}, "Yes, replace it", func() tea.Cmd {
+		fs.f.LoadTemplate()
+		fs.area.SetValue(fs.f.Vals["prompt"])
+		return nil
+	}, func() { fs.f.Vals["template"] = was }}
+	return nil
+}
+
 // openTaskForm shows the form for a new task (edit false) or for an existing one.
 func (a *App) openTaskForm(t task.Task, edit bool) tea.Cmd {
 	cfg := a.cfg()
@@ -270,6 +289,7 @@ func (a *App) formKey(m tea.KeyPressMsg) tea.Cmd {
 	}
 	switch fl.Kind {
 	case form.Choice:
+		was, yours := fs.f.Vals["template"], fl.ID == "template" && fs.f.Yours(fs.f.Vals["template"])
 		switch s {
 		case "left", "h":
 			fs.f.Step(fl, -1)
@@ -279,6 +299,9 @@ func (a *App) formKey(m tea.KeyPressMsg) tea.Cmd {
 			a.moveCur(-1)
 		case "down", "j", "enter":
 			a.moveCur(1)
+		}
+		if fl.ID == "template" && yours && fs.f.Vals["template"] != was {
+			return a.askTemplate(fs, was)
 		}
 		if fl.ID == "template" {
 			fs.area.SetValue(fs.f.Vals["prompt"])
@@ -550,7 +573,7 @@ func (a *App) multiLines(fl form.Field, w int, focused bool) []string {
 // inputBox draws a one-line field as a filled box (or [ brackets ] without color).
 func (a *App) inputBox(in *lineInput, ph string, w int, focused bool) string {
 	inner := w
-	bg := a.p.T.Surface
+	var bg color.Color // a field you are not on is plain text, like a choice row: stacked fields never merge
 	if focused {
 		bg = a.p.T.Selection
 	}
@@ -659,17 +682,6 @@ func (a *App) formLines(cw, room int) (lines []string, focus int) {
 				lines = append(lines, pad+a.p.Muted("Your own text. ctrl+o shows Claude's version again."))
 			}
 		}
-		if focused {
-			hint := f.HintFor(fl)
-			if fl.Kind == form.Multi {
-				hint = fl.Opts[min(fs.sub, len(fl.Opts)-1)].Hint + " " + hint
-			}
-			for _, h := range strings.Split(ansi.Wrap(hint, max(vw, 10), ""), "\n") {
-				if h != "" {
-					lines = append(lines, pad+a.p.Muted(h))
-				}
-			}
-		}
 	}
 	lines = append(lines, "")
 	save := "Save"
@@ -735,11 +747,85 @@ func (a *App) formView(h int) string {
 	if fs.edit {
 		title = "Edit " + fs.f.In.ID + " · " + fs.f.In.Title
 	}
-	left := a.p.Panel(title, window(lines, focus, h-2), lw, h, true)
+	label, hint := a.formHelp()
+	left := a.formBody(title, lines, focus, label, hint, lw, h, wide)
 	if !wide {
 		return left
 	}
-	return ui.Beside(left, a.p.Panel("Summary", a.summaryLines(sideW-5), sideW-1, h, false))
+	return ui.Beside(left, a.formSide(label, hint, a.summaryLines(sideW-5), h))
+}
+
+// formHelp is the name and the help text of the task form row you are on.
+func (a *App) formHelp() (label, hint string) {
+	fs := a.fs
+	switch fs.cur {
+	case idSave:
+		return "Save", "Saves the task. The summary below says if a value is still needed."
+	case idCancel:
+		return "Cancel", "Closes the form. What you typed is not saved."
+	}
+	fl, ok := fs.field(fs.cur)
+	if !ok {
+		return "", ""
+	}
+	hint = fs.f.HintFor(fl)
+	if fl.Kind == form.Multi {
+		hint = strings.TrimSpace(fl.Opts[min(fs.sub, len(fl.Opts)-1)].Hint + " " + hint)
+	}
+	return fl.Label, hint
+}
+
+// helpH is the height of the help panel beside a form. It never changes, so nothing moves with the cursor.
+const helpH = 8
+
+// formSide is the right column of a wide form: the help of the row you are on, then the summary.
+func (a *App) formSide(label, hint string, summary []string, h int) string {
+	help := a.p.Panel(helpTitle(label), a.helpLines(hint, sideW-5, helpH-2), sideW-1, helpH, false)
+	return help + "\n" + a.p.Panel("Summary", summary, sideW-1, h-helpH, false)
+}
+
+// formBody is the left panel of a form. With no room for the side column, the help sits in a strip of
+// fixed height at its bottom.
+func (a *App) formBody(title string, lines []string, focus int, label, hint string, w, h int, wide bool) string {
+	if wide {
+		return a.p.Panel(title, window(lines, focus, h-2), w, h, true)
+	}
+	n := 2
+	if h >= 24 {
+		n = 3
+	}
+	rows := max(h-2-n-1, 1)
+	body := window(lines, focus, rows)
+	for len(body) < rows {
+		body = append(body, "")
+	}
+	help := a.helpLines(hint, w-4, n)
+	for len(help) < n {
+		help = append(help, "")
+	}
+	return a.p.Panel(title, append(append(body, a.rule(helpTitle(label), w-4)), help...), w, h, true)
+}
+
+// helpLines is hint wrapped to w, at most n lines, in the color its first symbol asks for.
+func (a *App) helpLines(hint string, w, n int) []string {
+	var out []string
+	for _, l := range wrapLines(hint, w) {
+		if l != "" {
+			out = append(out, a.p.Fg(a.hintColor(hint)).Render(l))
+		}
+	}
+	if len(out) > n { // shortcut: a longer hint is cut with …; hints are 1 to 4 lines today
+		out = out[:n]
+		out[n-1] = ui.Fit(out[n-1], w-1) + "…"
+	}
+	return out
+}
+
+func helpTitle(label string) string {
+	if label == "" {
+		return "Help"
+	}
+	return "Help · " + label
 }
 
 // formFooter is the key line while the form is open.

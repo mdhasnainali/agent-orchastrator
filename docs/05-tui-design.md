@@ -113,7 +113,7 @@ The symbol in a task row is the live session's state. With no live session it is
 
 | Setting | Shown as | Plain line |
 |---|---|---|
-| Model, Version | Two rows. Model is the family (Fable, Opus, Sonnet, Haiku, Default, Other…). Version is "latest" (the alias, for example `opus`) or a fixed version such as `5.5` (`claude-opus-5-5`). The line under the field shows the exact `--model` value. | An alias is always the newest model of that family and changes when a new version comes out. A fixed version never changes. |
+| Model, Version | Two rows. Model is the family (Fable, Opus, Sonnet, Haiku, Default, Other…). Version is "latest" (the alias, for example `opus`) or a fixed version such as `5.5` (`claude-opus-5-5`). The help panel shows the exact `--model` value. | An alias is always the newest model of that family and changes when a new version comes out. A fixed version never changes. |
 | Effort | `low` `medium` `high` `xhigh` `max`, and Default | Higher thinks longer, is slower and uses more of your limit. |
 | Permission | `Default`: passes nothing, so Claude Code uses its own settings. The Allowed tools rows are hidden. | Claude Code uses the permission mode and the allowed tools from its own settings. |
 | `manual` | `manual` | Claude asks before it edits a file or runs a command. |
@@ -215,6 +215,8 @@ A destructive popup is never confirmed by `enter` alone on the dangerous choice.
 - The label column is 14 wide. The focused field shows its label in the accent color and a one-line plain description under it. The description follows the chosen option, for example the permission words in section 4.
 - Defaults come from the project. When you change the project, the model, effort and permissions that you did not touch follow the new project.
 - A wide window (120 columns or more) shows a Summary panel: the task in plain words, the next run time, any problem, and the exact `claude` command.
+- The help of the row you are on never goes between the rows, so no row moves when the cursor moves. A wide window shows it in a "Help · <field>" panel of fixed height above the Summary. A narrow window shows it in a strip of fixed height (2 lines, 3 from 24 rows up) at the bottom of the form panel. The task, project and goal forms share this (`formBody`, `formSide` in `internal/tui/taskform.go`).
+- Only the text field you are on is a filled box, with the cursor. Other text fields are plain text, like choice rows, so text fields one under another never look like one big box.
 - Save checks everything. On a problem the cursor jumps to the field and the bottom line says what to fix. It never opens a popup.
 - `esc` and `ctrl+c` cancel. With unsaved changes, the first press asks "Discard this task?" and a second `esc` discards. The footer shows the keys of the focused field.
 - `ctrl+e` opens your editor on the prompt (`editor` in config, then `$VISUAL`, then `$EDITOR`, then `vi`). `ctrl+o` asks Claude to improve the prompt and `ctrl+o` again gives your text back.

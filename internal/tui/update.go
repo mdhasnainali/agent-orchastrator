@@ -403,13 +403,14 @@ func (a *App) askKey(m tea.KeyPressMsg) tea.Cmd {
 	switch s := m.String(); s {
 	case "left", "right", "tab", "h", "l":
 		a.yes = !a.yes
-	case "esc", "n":
-		a.overlay, a.ask = oNone, nil
-	case "enter", "y":
+	case "esc", "n", "enter", "y":
 		q := a.ask
 		a.overlay, a.ask = oNone, nil
-		if a.yes || s == "y" {
+		if s == "y" || s == "enter" && a.yes {
 			return q.do()
+		}
+		if q.no != nil {
+			q.no()
 		}
 	}
 	return nil
@@ -432,7 +433,7 @@ func (a *App) askStop(t, s int) tea.Cmd {
 		}
 		R := a.live.R
 		return a.act("", func() (string, error) { return "Stopped " + tk.ID, R.Claude.Stop(sess.ID) })
-	}}
+	}, nil}
 	return nil
 }
 
@@ -473,7 +474,7 @@ func (a *App) askDelete(t int) tea.Cmd {
 			}
 			return "Deleted " + src.ID, err
 		})
-	}}
+	}, nil}
 	return nil
 }
 
