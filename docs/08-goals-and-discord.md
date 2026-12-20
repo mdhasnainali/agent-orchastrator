@@ -30,6 +30,7 @@ The Goals tab lists every goal with its progress bar, state (`no plan yet`, `rea
 
 | Key | What it does |
 |---|---|
+| `o` | Read the goal's files: plan, results, and per part the lesson, each quiz (date, try, score, PASS or FAIL), weak points and re-teach notes. `enter` opens a file, `↑↓` and `space` scroll, `esc` goes back |
 | `n` | New goal |
 | `enter` | Open the goal's task page: every session, its output, tweak and fork. `esc` comes back to Goals |
 | `a` | Attach to the newest session, to answer it |
@@ -52,9 +53,10 @@ The same from the terminal: `orch goal ls`, `orch goal pause T12`, `orch goal re
 ├── progress.md    part, status, attempt, last_score, last_date
 ├── LOG.md         one line per finished quiz
 └── parts/03-functions/
-    ├── lesson.md
-    ├── quiz-2026-12-19-1.md
-    └── weak-points.md
+    ├── lesson.md              page range, key questions, terms to watch
+    ├── quiz-2026-12-19-1.md   "Score: 65% · FAIL", then each question, your answer, the right answer, why
+    ├── weak-points.md         what you missed
+    └── reteach-2026-12-20.md  what Claude taught again before the next try
 ```
 
 ### How a session works

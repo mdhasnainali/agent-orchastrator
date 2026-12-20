@@ -217,6 +217,8 @@ func (a *App) key(m tea.KeyPressMsg) tea.Cmd {
 		return a.tweakKey(m)
 	case mPrompts:
 		return a.promptsKey(m)
+	case mNotes:
+		return a.notesKey(m)
 	}
 	return a.mainKey(m)
 }

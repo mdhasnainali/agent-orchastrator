@@ -116,3 +116,35 @@ func TestGoalsTabShowsAndPauses(t *testing.T) {
 		t.Errorf("esc on the task page must go back to Goals, tab=%d", a.tab)
 	}
 }
+
+// o opens the goal's files; a quiz shows its date and result, and enter shows the file text.
+func TestGoalNotesReader(t *testing.T) {
+	a, store := goalApp(t)
+	dir := t.TempDir()
+	part := filepath.Join(dir, "parts", "03-functions")
+	os.MkdirAll(part, 0o755)
+	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [ ] 03 Functions\n"), 0o644)
+	os.WriteFile(filepath.Join(part, "lesson.md"), []byte("# Functions\nSmall functions do one thing.\n"), 0o644)
+	os.WriteFile(filepath.Join(part, "quiz-2026-12-19-1.md"), []byte("# Quiz\nScore: 65% · FAIL\n## Q1\nWhat is a side effect?\nYour answer: b · wrong\n"), 0o644)
+	tk := task.Task{Title: "Clean Code", Kind: "goal", Dir: dir, Prompt: "p", Schedule: "0 8 * * *", Enabled: true}
+	store.Save(&tk)
+	a.Update(a.load()())
+	press(a, "5", "o")
+	if a.mode != mNotes {
+		t.Fatalf("o must open the notes, mode=%v toast=%q", a.mode, a.toast)
+	}
+	screen := ansi.Strip(a.render())
+	for _, want := range []string{"03-functions", "Lesson", "Quiz 2026-12-19 · try 1", "65% FAIL"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the notes list has no %q:\n%s", want, screen)
+		}
+	}
+	press(a, "down", "down", "enter")
+	if screen := ansi.Strip(a.render()); !strings.Contains(screen, "What is a side effect?") {
+		t.Errorf("enter must show the quiz text:\n%s", screen)
+	}
+	press(a, "esc", "esc")
+	if a.mode != mMain || a.tab != tabGoals {
+		t.Errorf("esc twice must go back to Goals: mode=%v", a.mode)
+	}
+}

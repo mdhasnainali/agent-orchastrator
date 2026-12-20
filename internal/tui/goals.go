@@ -234,6 +234,8 @@ func (a *App) goalKey(m tea.KeyPressMsg) tea.Cmd {
 		a.goalCur = clamp(a.goalCur+1, len(rows))
 	case is("enter"):
 		a.openTaskPage(i, max(s, 0))
+	case is("notes"):
+		return a.openNotes(i)
 	case is("attach"):
 		if s < 0 {
 			return a.setToast("No session yet. Press r to start one.")

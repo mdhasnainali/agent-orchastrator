@@ -94,3 +94,27 @@ func TestDescribe(t *testing.T) {
 		}
 	}
 }
+
+func TestNotes(t *testing.T) {
+	dir := t.TempDir()
+	part := filepath.Join(dir, "parts", "03-functions")
+	os.MkdirAll(part, 0o755)
+	for name, text := range map[string]string{
+		"PLAN.md": "- [ ] 03", "LOG.md": "x",
+		"parts/03-functions/lesson.md":            "# Lesson",
+		"parts/03-functions/quiz-2026-12-19-1.md": "# Quiz\nScore: 65% · FAIL\n",
+		"parts/03-functions/quiz-2026-12-20-2.md": "# Quiz\n**Score: 85 %** PASS\n",
+		"parts/03-functions/weak-points.md":       "x",
+	} {
+		os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644)
+	}
+	var got []string
+	for _, n := range Notes(dir) {
+		got = append(got, fmt.Sprintf("%s|%s|%s|%s", n.Part, n.Label, n.Score, n.Pass))
+	}
+	want := []string{"|Plan||", "|Results||", "03-functions|Lesson||", "03-functions|Quiz 2026-12-19 · try 1|65%|FAIL",
+		"03-functions|Quiz 2026-12-20 · try 2|85%|PASS", "03-functions|Weak points||"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("notes:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

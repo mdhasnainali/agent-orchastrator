@@ -59,6 +59,7 @@ var All = []Action{
 	a("day-tasks", "Calendar: tasks of the day", "day tasks", "o"),
 	a("pause", "Goals: pause or resume", "pause", "p"),
 	a("rules", "Goals: edit GOAL.md", "rules", "g"),
+	a("notes", "Goals: read lessons, quizzes", "notes", "o"),
 	a("banner", "Demo: scheduler banner", "banner", "b"),
 	a("quit", "Quit", "quit", "q"),
 }
@@ -85,7 +86,9 @@ var Footer = map[string][]string{
 	"watch":    {"attach:attach and answer", "follow", "up:scroll", "back"},
 	"calendar": {"cal-move", "enter:day tasks", "today", "view", "new"},
 	"projects": {"up:move", "enter:open", "new:new project", "edit", "stop:delete"},
-	"goals":    {"enter:open", "attach:answer", "run", "new:new goal", "pause", "rules", "help"},
+	"goals":    {"notes", "enter:open", "attach:answer", "run", "new:new goal", "pause", "help"},
+	"notes":    {"up:pick a file", "enter:read", "back"},
+	"note":     {"up:scroll", "back:files"},
 	"project":  {"back:all projects", "enter:details", "attach", "run", "new:new task", "project", "help"},
 	"agenda":   {"up:move", "enter:open task", "day-tasks", "view:month view", "new"},
 	"empty":    {"new", "help", "quit"},

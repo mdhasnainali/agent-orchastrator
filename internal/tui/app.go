@@ -34,6 +34,7 @@ const (
 	mProject // the project editor
 	mTweak   // the tweak box: a new prompt for the last run
 	mPrompts // every prompt version of a task
+	mNotes   // the files of a goal: lessons, quizzes, results
 )
 
 type overlay int
@@ -112,6 +113,7 @@ type App struct {
 	snap      Snapshot
 	projCur   int
 	goalCur   int                  // selected row of the Goals tab
+	nt        *notesUI             // the open notes reader, or nil
 	projOpen  string               // the open project page; "" shows the list
 	pe        *projEdit            // the open project editor, or nil
 	repoInfo  map[string]repoState // layout and folder check per repo path; cleared when projects change
@@ -373,6 +375,8 @@ func (a *App) screen(h int) string {
 		s = a.tweakView(h)
 	case a.mode == mPrompts:
 		s = a.promptsView(h)
+	case a.mode == mNotes:
+		s = a.notesView(h)
 	case a.tab == tabHome:
 		s = a.homeView(h)
 	case a.tab == tabProjects:
@@ -518,6 +522,10 @@ func (a *App) footerContext() string {
 		return "watch"
 	case a.mode == mPrompts:
 		return "prompts"
+	case a.mode == mNotes && a.nt != nil && a.nt.read:
+		return "note"
+	case a.mode == mNotes:
+		return "notes"
 	case a.tab == tabCalendar && a.calList:
 		return "agenda"
 	case a.tab == tabCalendar:

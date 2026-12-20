@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -139,3 +140,95 @@ func Describe(schedule string) string {
 	}
 	return schedule
 }
+
+// Note is one file of the goal folder that you can read in the app.
+type Note struct {
+	Part  string // the part folder, like "03-functions"; "" for the folder's own files
+	Kind  string // plan | log | goal | lesson | quiz | weak | other
+	Label string // what the list shows
+	Path  string
+	Score string // quiz: "65%"
+	Pass  string // quiz: PASS, FAIL or ""
+}
+
+var scoreMark = regexp.MustCompile(`(\d{1,3}(?:\.\d+)?)\s*%`)
+
+// Notes lists the files of a goal: PLAN.md, LOG.md and GOAL.md, then each part's lesson, quizzes (oldest
+// first) and weak points.
+func Notes(dir string) []Note {
+	var out []Note
+	for _, f := range []struct{ file, kind, label string }{{"PLAN.md", "plan", "Plan"}, {"LOG.md", "log", "Results"}, {"GOAL.md", "goal", "Rules"}} {
+		if p := filepath.Join(dir, f.file); fileExists(p) {
+			out = append(out, Note{Kind: f.kind, Label: f.label, Path: p})
+		}
+	}
+	parts, _ := os.ReadDir(filepath.Join(dir, "parts"))
+	for _, part := range parts {
+		if !part.IsDir() {
+			continue
+		}
+		files, _ := os.ReadDir(filepath.Join(dir, "parts", part.Name()))
+		var lesson, quizzes, weak, other []Note
+		for _, f := range files {
+			name := f.Name()
+			if f.IsDir() || !strings.HasSuffix(name, ".md") {
+				continue
+			}
+			n := Note{Part: part.Name(), Path: filepath.Join(dir, "parts", part.Name(), name)}
+			switch {
+			case name == "lesson.md":
+				n.Kind, n.Label = "lesson", "Lesson"
+				lesson = append(lesson, n)
+			case strings.HasPrefix(name, "quiz-"):
+				n.Kind, n.Label = "quiz", quizLabel(name)
+				n.Score, n.Pass = quizResult(n.Path)
+				quizzes = append(quizzes, n)
+			case strings.HasPrefix(name, "reteach-"):
+				n.Kind, n.Label = "lesson", "Re-teach "+strings.TrimSuffix(strings.TrimPrefix(name, "reteach-"), ".md")
+				lesson = append(lesson, n)
+			case name == "weak-points.md":
+				n.Kind, n.Label = "weak", "Weak points"
+				weak = append(weak, n)
+			default:
+				n.Kind, n.Label = "other", strings.TrimSuffix(name, ".md")
+				other = append(other, n)
+			}
+		}
+		for _, group := range [][]Note{lesson, quizzes, weak, other} {
+			out = append(out, group...)
+		}
+	}
+	return out
+}
+
+// quizLabel turns quiz-2026-12-19-2.md into "Quiz 2026-12-19 · try 2".
+func quizLabel(name string) string {
+	rest := strings.TrimSuffix(strings.TrimPrefix(name, "quiz-"), ".md")
+	if len(rest) > 11 && rest[10] == '-' {
+		return "Quiz " + rest[:10] + " · try " + rest[11:]
+	}
+	return "Quiz " + rest
+}
+
+// quizResult finds the score and PASS or FAIL near the top of a quiz file.
+func quizResult(file string) (score, pass string) {
+	all := lines(file)
+	for _, l := range all[:min(len(all), 15)] {
+		upper := strings.ToUpper(l)
+		if score == "" {
+			if m := scoreMark.FindStringSubmatch(l); m != nil {
+				score = m[1] + "%"
+			}
+		}
+		switch {
+		case pass != "":
+		case strings.Contains(upper, "FAIL"):
+			pass = "FAIL"
+		case strings.Contains(upper, "PASS"):
+			pass = "PASS"
+		}
+	}
+	return score, pass
+}
+
+func fileExists(p string) bool { st, err := os.Stat(p); return err == nil && !st.IsDir() }
