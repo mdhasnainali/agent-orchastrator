@@ -29,6 +29,7 @@ type Spec struct {
 	Isolate      bool
 	Start        string // new | resume | fork
 	BaseSession  string
+	System       string // added to Claude's system prompt
 }
 
 // Session is one row of `claude agents --json`.
@@ -82,6 +83,7 @@ func BuildArgs(s Spec) ([]string, error) {
 		add("--add-dir", d)
 	}
 	add("--allowedTools", strings.Join(s.AllowedTools, ","))
+	add("--append-system-prompt", s.System)
 	if !s.Isolate {
 		a = append(a, "--settings", `{"worktree":{"bgIsolation":"none"}}`)
 	}

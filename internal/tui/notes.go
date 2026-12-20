@@ -6,18 +6,19 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"orch/internal/config"
 	"orch/internal/goal"
+	"orch/internal/report"
 	"orch/internal/tui/ui"
 )
 
 const notesListW = 42 // width of the file list on a wide window
 
-// notesUI is the reader for a goal's files: lessons, quizzes, weak points, plan and results.
+// notesUI is the Markdown reader: a goal's lessons, quizzes and results, or a task's reports and heads-up.
 type notesUI struct {
-	task   int  // index into a.src
+	task   int // index into a.src
+	files  func() []goal.Note
 	cur    int  // selected file
 	read   bool // the reader has the focus (always, on a narrow window, once a file is open)
 	scroll int
@@ -27,11 +28,37 @@ func (a *App) openNotes(i int) tea.Cmd {
 	if len(goal.Notes(config.ExpandHome(a.src[i].Dir))) == 0 {
 		return a.setToast("No notes yet. The first session writes the plan; each part adds a lesson and quizzes.")
 	}
-	a.nt, a.mode = &notesUI{task: i}, mNotes
+	dir := config.ExpandHome(a.src[i].Dir)
+	a.nt, a.mode = &notesUI{task: i, files: func() []goal.Note { return goal.Notes(dir) }}, mNotes
 	return nil
 }
 
-func (a *App) notes() []goal.Note { return goal.Notes(config.ExpandHome(a.src[a.nt.task].Dir)) }
+// openReports shows the summary and heads-up of each finished run of task i (package report).
+func (a *App) openReports(i int) tea.Cmd {
+	if a.live == nil || i >= len(a.src) {
+		return a.setToast("Reports need the real app.")
+	}
+	if a.src[i].Kind == "goal" {
+		return a.openNotes(i)
+	}
+	reportFile, headsFile := report.Paths(a.cfg().TasksDir, a.src[i].ID)
+	files := func() []goal.Note {
+		var out []goal.Note
+		for _, n := range []goal.Note{{Label: "Heads up", Path: headsFile}, {Label: "Reports", Path: reportFile}} {
+			if _, err := os.Stat(n.Path); err == nil {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	if len(files()) == 0 {
+		return a.setToast("No report yet. When a run of " + a.src[i].ID + " finishes, its summary and heads-up are saved here.")
+	}
+	a.nt, a.mode = &notesUI{task: i, files: files}, mNotes
+	return nil
+}
+
+func (a *App) notes() []goal.Note { return a.nt.files() }
 
 func (a *App) notesKey(m tea.KeyPressMsg) tea.Cmd {
 	nt, files := a.nt, a.notes()
@@ -140,27 +167,7 @@ func (a *App) noteRow(files []goal.Note) int {
 
 // noteReader shows one Markdown file, wrapped to the panel, with headings in color.
 func (a *App) noteReader(n goal.Note, w, h int, focused bool) string {
-	data, err := os.ReadFile(n.Path)
-	text := string(data)
-	if err != nil {
-		text = "Cannot read " + n.Path + ": " + err.Error()
-	}
-	var lines []string
-	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
-		style := a.p.Plain
-		switch t := strings.TrimSpace(raw); {
-		case strings.HasPrefix(t, "#"):
-			raw = strings.TrimSpace(strings.TrimLeft(t, "#"))
-			style = func(s string) string { return a.p.Fg(a.p.T.BorderFocus).Bold(true).Render(s) }
-		case strings.HasPrefix(t, "- [x]"), strings.HasPrefix(t, "- [X]"), strings.Contains(t, "PASS"):
-			style = func(s string) string { return a.p.Fg(a.p.T.OK).Render(s) }
-		case strings.Contains(t, "FAIL"), strings.HasPrefix(strings.ToLower(t), "wrong"):
-			style = func(s string) string { return a.p.Fg(a.p.T.Danger).Render(s) }
-		}
-		for _, l := range strings.Split(ansi.Wrap(raw, max(w-4, 10), ""), "\n") {
-			lines = append(lines, style(l))
-		}
-	}
+	lines := a.markdownFile(n.Path, w-2)
 	room := max(h-2, 1)
 	a.nt.scroll = min(a.nt.scroll, max(len(lines)-room, 0))
 	title := n.Label

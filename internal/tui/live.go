@@ -8,9 +8,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"orch/internal/claudecli"
 	"orch/internal/config"
 	"orch/internal/goal"
 	"orch/internal/notify"
+	"orch/internal/report"
 	"orch/internal/runner"
 	"orch/internal/sched"
 	"orch/internal/task"
@@ -95,7 +97,11 @@ func (a *App) load() tea.Cmd {
 				snap.Goals[t.ID] = goal.Read(config.ExpandHome(t.Dir))
 			}
 		}
-		return loadedMsg{snap: snap, err: err, daemon: sched.Running()}
+		daemon := sched.Running()
+		if !daemon && l.Usage != nil { // the daemon writes reports when it runs
+			recordReports(l, tasks, agents)
+		}
+		return loadedMsg{snap: snap, err: err, daemon: daemon}
 	}
 }
 
@@ -398,4 +404,27 @@ func (a *App) liveKey(m tea.KeyPressMsg, t, s int, ok bool) (tea.Cmd, bool) {
 		return a.openTaskForm(a.src[t], true), true
 	}
 	return nil, false
+}
+
+// recordReports saves the summary and heads-up of each finished run (see package report).
+func recordReports(l *Live, tasks []task.Task, agents []claudecli.Session) {
+	done := map[string]bool{}
+	for _, s := range agents {
+		if sessionState(s) == ui.Ready {
+			done[s.SessionID] = true
+		}
+	}
+	reply := func(id string) string { use, _ := l.Usage.Get(id); return use.Result }
+	for _, t := range tasks {
+		runs, _ := l.R.Store.ReadRuns(t.ID)
+		newest := map[string]int{} // a continued session counts under its newest run
+		for i, r := range runs {
+			newest[r.SessionID] = i
+		}
+		for i, r := range runs {
+			if done[r.SessionID] && newest[r.SessionID] == i {
+				report.Record(l.R.Cfg.TasksDir, t, r, reply)
+			}
+		}
+	}
 }

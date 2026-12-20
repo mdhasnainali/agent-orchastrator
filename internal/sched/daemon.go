@@ -3,6 +3,7 @@ package sched
 import (
 	"context"
 	"fmt"
+	"orch/internal/report"
 	"os"
 	"path/filepath"
 	"strings"
@@ -250,6 +251,11 @@ func (d *Daemon) notifyChanges(tasks []task.Task, state map[string]string) {
 			}
 			if old == "" {
 				d.post(t, &r, t.Title+": started")
+			}
+			if now == "done" {
+				if err := report.Record(d.R.Cfg.TasksDir, t, r, d.lastReply); err != nil {
+					d.Log("report %s: %v", t.ID, err)
+				}
 			}
 			if word := map[string]string{"blocked": "needs you", "done": "is ready", "failed": "failed"}[now]; word != "" {
 				text := goal.Body(t, r, word)

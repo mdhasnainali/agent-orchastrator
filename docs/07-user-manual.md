@@ -324,6 +324,19 @@ The scheduler (`orch daemon`) reads `config.yaml` once, when it starts. After yo
 - **Goals** tab (`5`): press `n` to make a book goal, `o` to read past lessons and quizzes with their scores, `a` to answer its session, `p` to pause it, `g` to edit its rules. From the terminal: `orch goal new <folder> --pdf <book.pdf> --every 1 --at 08:00`, `orch goal ls`, `orch goal pause` and `orch goal resume`. A goal is a folder and a task that teaches you the book one part at a time. Each part ends with a quiz, and the next part opens only after you pass. Everything is saved as Markdown in the folder. See `08-goals-and-discord.md`.
 - **Discord.** Set `discord.token_file` and `discord.default_channel` in `config.yaml`, and `discord_channel` on a project if it should have its own channel. Run `orch discord test`, then restart the scheduler. Each task gets one thread, and every message starts with a tag like `[T12 run 5]`. Set `discord.user_id` to your Discord user id to answer in threads and use commands such as `!tasks`, `!run T12` and `!new`; send `!help` to see them. Setup steps are in `08-goals-and-discord.md`.
 
+## 9e2. Reports and heads-up
+
+Every task session (not goals) gets one extra rule, through `--append-system-prompt`: end the last reply with a `## Summary` (what changed, how it worked before, how it works now, 3 to 6 lines) and a `## Heads up` list (risks, follow-ups, what was not checked).
+
+When a run finishes, orch copies them into two Markdown files:
+
+- `~/.config/orch/tasks/reports/T12.md`: one section per finished run, with its summary and heads-up.
+- `~/.config/orch/tasks/reports/T12-heads-up.md`: only the heads-up items, newest last.
+
+The daemon writes them. When the daemon is off, the TUI writes them. A run is written once; a reply that continues a session adds a new section. If Claude wrote no summary, the section keeps its last reply instead.
+
+To read them: open a task (`enter`) and press `o`. The reader shows the Markdown properly drawn: headings, bold, lists, code and tables. The same reader shows a goal's lessons and quizzes (Goals tab, `o`).
+
 ## 9f. Try it with demo tasks
 
 `examples/run.sh` runs `orch` with a demo config and three demo tasks. It touches nothing outside this folder.

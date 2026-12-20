@@ -4,6 +4,7 @@ package runner
 import (
 	"errors"
 	"fmt"
+	"orch/internal/report"
 	"os"
 	"regexp"
 	"slices"
@@ -86,11 +87,15 @@ func (r Runner) Spec(t task.Task, n int, base string) claudecli.Spec {
 	if t.BaseSession != "" {
 		base = t.BaseSession
 	}
-	return claudecli.Spec{
+	spec := claudecli.Spec{
 		Name: t.SessionName(n), Prompt: t.Prompt, Model: t.Model, Effort: t.Effort,
 		Permission: t.Permission, AllowedTools: t.AllowedTools, AddDirs: t.AddDirs,
 		Isolate: t.Isolate, Start: t.Start, BaseSession: base,
 	}
+	if t.Kind != "goal" { // a goal session follows its tutor rules and keeps its own files
+		spec.System = report.Instructions
+	}
+	return spec
 }
 
 func live(s claudecli.Session) bool { return s.State == "working" || s.State == "blocked" }

@@ -309,6 +309,8 @@ func (a *App) listKey(m tea.KeyPressMsg) tea.Cmd {
 	case is("prompts") && (a.onTasks() || a.onBoard() || len(a.visibleRows()) > 0):
 		a.openPrompts(t)
 		return nil
+	case is("notes"):
+		return a.openReports(t)
 	}
 	if is("enter") && a.onTasks() && a.mode != mDetail && !a.sessFoc && len(a.tasks) > 0 { // enter opens; a attaches
 		a.mode, a.sessFoc = mDetail, true

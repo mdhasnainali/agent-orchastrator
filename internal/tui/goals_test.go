@@ -12,6 +12,7 @@ import (
 
 	"orch/internal/claudecli"
 	"orch/internal/config"
+	"orch/internal/report"
 	"orch/internal/runner"
 	"orch/internal/task"
 )
@@ -165,5 +166,32 @@ func TestGoalRunAsksForTrust(t *testing.T) {
 	a.Update(msg[len(msg)-1]())
 	if a.overlay != oConfirm || a.ask == nil || a.ask.title != "Trust this folder" {
 		t.Fatalf("want the trust question, overlay=%v fail=%q", a.overlay, a.fail)
+	}
+}
+
+// o on a task opens its reports and heads-up, rendered as Markdown.
+func TestTaskReports(t *testing.T) {
+	a, store := goalApp(t)
+	a.live.R.Cfg.TasksDir = store.Dir
+	tk := task.Task{Title: "Fix flaky", Dir: t.TempDir(), Prompt: "p", Enabled: true}
+	store.Save(&tk)
+	reply := "Done.\n\n## Summary\nBefore: **failed** 1 in 5. Now: passes.\n\n## Heads up\n- Adds 2 s to the suite.\n"
+	if err := report.Record(store.Dir, tk, task.Run{Run: 1, SessionID: "s1"}, func(string) string { return reply }); err != nil {
+		t.Fatal(err)
+	}
+	a.Update(a.load()())
+	press(a, "3", "enter", "o")
+	if a.mode != mNotes {
+		t.Fatalf("o must open the reports, toast=%q", a.toast)
+	}
+	press(a, "down", "enter")
+	screen := ansi.Strip(a.render())
+	for _, want := range []string{"Heads up", "Reports", "Before: failed 1 in 5", "Adds 2 s to the suite"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("no %q:\n%s", want, screen)
+		}
+	}
+	if strings.Contains(screen, "**failed**") {
+		t.Error("Markdown must be rendered, not shown raw")
 	}
 }
