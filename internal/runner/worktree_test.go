@@ -75,6 +75,7 @@ func TestRunTwoReposInBareAndCloneLayouts(t *testing.T) {
 	t.Setenv("FAKE_DIR", bin)
 
 	be, fe := bareProject(t), cloneRepo(t)
+	be, _ = filepath.EvalSymlinks(be) // macOS: the temp folder /var is a link to /private/var, and git reports the real path
 	cfg := config.Config{TasksDir: t.TempDir(), MaxLiveSessions: 3, Projects: map[string]config.Project{"abc": {Repos: map[string]config.Repo{
 		"be": {Path: be}, "fe": {Path: fe, Prefix: "fe"}}}}}
 	r := Runner{Cfg: cfg, Store: task.Store{Dir: cfg.TasksDir}, Claude: claudecli.Client{Path: filepath.Join(bin, "claude")}}
