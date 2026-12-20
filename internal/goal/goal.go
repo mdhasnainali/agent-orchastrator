@@ -136,6 +136,11 @@ The tutor reads these rules at the start of every session. Change the numbers as
 Write here what you want to focus on, what you already know, and anything to skip.
 `
 
+// Style is added to the system prompt of every goal session, old goals too: replies are read in Discord.
+const Style = "My replies to you may come from Discord. Format every reply as Markdown: a ## heading per part " +
+	"(Lesson, Key questions, Batch 2 of 4, Result), **bold** for key terms, short paragraphs and lists. " +
+	"Never use tables; use a list instead. Long replies are fine: they are sent as several messages."
+
 // Prompt is the task prompt of every goal. The rules that change per book live in GOAL.md.
 const Prompt = `You are my tutor for one book. Work only in this folder. Read GOAL.md first and follow its rules: questions per quiz, batch size, pass mark, days between parts, and my notes.
 

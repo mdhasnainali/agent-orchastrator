@@ -200,8 +200,8 @@ func tagged(t task.Task, r *task.Run, text string) string {
 	return "[" + t.ID + "] " + text
 }
 
-// finished is what Discord gets from Claude's reply: for a finished task, only its report sections, so the
-// 2000-character limit never cuts them off; else the whole reply.
+// finished is what Discord gets from Claude's reply: for a finished task, only its report sections; else the
+// whole reply. Long text goes as several messages (discord.Chunks).
 func finished(t task.Task, state, reply string) string {
 	summary, corners, heads := report.Parse(reply)
 	if t.Kind == "goal" || state != "done" || summary == "" {
@@ -213,7 +213,7 @@ func finished(t task.Task, state, reply string) string {
 		}
 		return s
 	}
-	return "**Summary**\n" + summary + "\n\n**Corner cases**\n" + none(corners) + "\n\n**Heads up**\n" + none(heads)
+	return "## Summary\n" + summary + "\n\n## Corner cases\n" + none(corners) + "\n\n## Heads up\n" + none(heads)
 }
 
 // waitingText is the message for a session that needs you: what changed, then Claude's last reply.

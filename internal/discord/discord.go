@@ -208,17 +208,22 @@ func (b *Bot) channelOf(to To) (string, error) {
 	return out.ID, b.save(st)
 }
 
-// Send posts one message and returns its id. Long text is cut to Discord's limit. Mentions never ping anyone.
+// Send posts text and returns the id of its last message. Text over Discord's limit goes as several messages,
+// in order (see Chunks). Mentions never ping anyone.
 func (b *Bot) Send(channel, text string) (string, error) {
-	if r := []rune(text); len(r) > maxContent {
-		text = string(r[:maxContent-1]) + "…"
+	id := ""
+	for _, part := range Chunks(text, maxContent) {
+		var out struct {
+			ID string `json:"id"`
+		}
+		err := b.call("POST", "/channels/"+channel+"/messages",
+			map[string]any{"content": part, "allowed_mentions": map[string]any{"parse": []string{}}}, &out)
+		if err != nil {
+			return id, err
+		}
+		id = out.ID
 	}
-	var out struct {
-		ID string `json:"id"`
-	}
-	err := b.call("POST", "/channels/"+channel+"/messages",
-		map[string]any{"content": text, "allowed_mentions": map[string]any{"parse": []string{}}}, &out)
-	return out.ID, err
+	return id, nil
 }
 
 func (b *Bot) threadOf(channel string, to To) (string, error) {

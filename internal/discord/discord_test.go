@@ -102,8 +102,16 @@ func TestDeliver(t *testing.T) {
 	if _, err := bot.Send("chan2", long); err != nil {
 		t.Fatal(err)
 	}
-	if n := len([]rune(fake.sent["chan2"][0]["content"].(string))); n != maxContent {
-		t.Errorf("long text has %d characters", n)
+	total := 0
+	for _, m := range fake.sent["chan2"] {
+		n := len([]rune(m["content"].(string)))
+		if n > maxContent {
+			t.Errorf("a message has %d characters", n)
+		}
+		total += n
+	}
+	if len(fake.sent["chan2"]) != 2 || total != 3000 {
+		t.Errorf("long text must go whole, in 2 messages: %d messages, %d characters", len(fake.sent["chan2"]), total)
 	}
 }
 

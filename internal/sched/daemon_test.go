@@ -272,8 +272,8 @@ func TestWaitingSessionSentOnStart(t *testing.T) {
 func TestFinishedSendsReport(t *testing.T) {
 	reply := strings.Repeat("long work log\n", 300) + "## Summary\nA new adapter now owns retries.\n\n## Heads up\n- Not tried on macOS."
 	got := finished(task.Task{}, "done", reply)
-	if strings.Contains(got, "long work log") || !strings.Contains(got, "**Summary**\nA new adapter") ||
-		!strings.Contains(got, "**Corner cases**\n- None") || !strings.Contains(got, "macOS") {
+	if strings.Contains(got, "long work log") || !strings.Contains(got, "## Summary\nA new adapter") ||
+		!strings.Contains(got, "## Corner cases\n- None") || !strings.Contains(got, "macOS") {
 		t.Fatalf("got:\n%s", got)
 	}
 	if finished(task.Task{Kind: "goal"}, "done", reply) != reply || finished(task.Task{}, "blocked", reply) != reply {

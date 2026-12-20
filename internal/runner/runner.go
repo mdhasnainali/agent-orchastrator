@@ -4,6 +4,7 @@ package runner
 import (
 	"errors"
 	"fmt"
+	"orch/internal/goal"
 	"orch/internal/report"
 	"os"
 	"regexp"
@@ -92,8 +93,9 @@ func (r Runner) Spec(t task.Task, n int, base string) claudecli.Spec {
 		Permission: t.Permission, AllowedTools: t.AllowedTools, AddDirs: t.AddDirs,
 		Isolate: t.Isolate, Start: t.Start, BaseSession: base,
 	}
-	if t.Kind != "goal" { // a goal session follows its tutor rules and keeps its own files
-		spec.System = report.Instructions
+	spec.System = report.Instructions
+	if t.Kind == "goal" { // a goal session follows its tutor rules and keeps its own files
+		spec.System = goal.Style
 	}
 	return spec
 }
