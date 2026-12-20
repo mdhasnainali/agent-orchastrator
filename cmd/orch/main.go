@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
@@ -71,6 +72,7 @@ func root() *cobra.Command {
 		&cobra.Command{Use: "edit <id>", Short: "Edit a task in the form", Args: cobra.ExactArgs(1),
 			RunE: withTask(func(_ runner.Runner, t task.Task, _ []string) error { return openTUI(&t, true) })},
 		&cobra.Command{Use: "ls", Short: "List tasks", Args: cobra.NoArgs, RunE: listTasks},
+		rmCmd(),
 	)
 	cmd.AddCommand(taskCmd,
 		&cobra.Command{Use: "run <id>", Short: "Run the task now", Args: cobra.ExactArgs(1),
@@ -89,6 +91,32 @@ func root() *cobra.Command {
 		updateCmd(),
 		&cobra.Command{Use: "doctor", Short: "Check the setup", Args: cobra.NoArgs, RunE: doctor},
 	)
+	return cmd
+}
+
+func rmCmd() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{Use: "rm <id>", Short: "Delete a task for good: stop its sessions, remove its file, runs and reports (a goal takes its plan task)",
+		Args: cobra.ExactArgs(1), RunE: withTask(func(r runner.Runner, t task.Task, _ []string) error {
+			if !yes {
+				fmt.Printf("Delete %s · %s for good? This cannot be undone. [y/N] ", t.ID, t.Title)
+				var answer string
+				fmt.Scanln(&answer)
+				if !strings.EqualFold(strings.TrimSpace(answer), "y") {
+					return fmt.Errorf("not deleted")
+				}
+			}
+			kept, err := r.Delete(t)
+			if err != nil {
+				return err
+			}
+			fmt.Println("Deleted", t.ID)
+			if kept > 0 {
+				fmt.Printf("Claude kept %d session(s): their worktree has unpushed work. See: claude agents\n", kept)
+			}
+			return nil
+		})}
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask")
 	return cmd
 }
 

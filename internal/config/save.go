@@ -90,8 +90,8 @@ func SaveProject(old, name string, p Project) (string, error) {
 	return name, writeDoc(doc)
 }
 
-// DeleteProject marks a project deleted in config.yaml: it is hidden, and the entry stays. Remove the
-// deleted line to get it back. The repo folders are not touched.
+// DeleteProject removes a project from config.yaml. Other parts of the file are kept. The repo folders
+// are not touched.
 func DeleteProject(name string) error {
 	doc, projects, err := readProjects()
 	if err != nil {
@@ -101,12 +101,7 @@ func DeleteProject(name string) error {
 	if i < 0 || deleted(projects.Content[i+1]) {
 		return fmt.Errorf("project %q is not in %s", name, Path())
 	}
-	body := projects.Content[i+1]
-	if body.Kind != yaml.MappingNode {
-		return fmt.Errorf("project %q in %s is not a mapping", name, Path())
-	}
-	body.Content = append(body.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "deleted"},
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
+	projects.Content = append(projects.Content[:i], projects.Content[i+2:]...)
 	return writeDoc(doc)
 }
 

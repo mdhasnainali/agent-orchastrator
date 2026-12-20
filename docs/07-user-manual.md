@@ -121,12 +121,13 @@ States you will see: `working`, `blocked` (waiting for you), `done`, `failed`, `
 |---|---|
 | `orch task ls` | All tasks, with the number of sessions. A broken file shows as an `ERROR` row. |
 | `orch task edit T1` | Open the form for an existing task. |
+| `orch task rm T1` | Delete the task for good. It asks first; `-y` does not ask. |
 | `orch ls` | Every Claude session on this machine, with the task that started it. A `-` means you started it by hand. |
 | `orch doctor` | Check `claude`, login, config, projects and the 30-day chat cleanup. |
 
 ## 6. The files
 
-A task is one Markdown file, for example `~/.config/orch/tasks/t1-fix-flaky-test.md`. Deleting a task, goal or project never removes a file: a task gets `deleted: 2026-12-20`, a project in `config.yaml` gets `deleted: true`. It is then hidden and never runs. Remove that line to get it back. The settings are at the top. The prompt is the body. You can edit it by hand in any editor. The format is in `04-implementation-plan.md`, section 4.
+A task is one Markdown file, for example `~/.config/orch/tasks/t1-fix-flaky-test.md`. Deleting is for good. A task: its sessions are stopped and leave Claude's list (Claude keeps the chats, and keeps a session whose worktree has unpushed work), then its file, runs file and reports are removed. A goal also takes its plan task; the goal folder stays. A project: its entry leaves `config.yaml`; the repo folders stay. A deleted task's id is never used again (`tasks/.last-id`). Files that older versions marked `deleted:` stay hidden. The settings are at the top. The prompt is the body. You can edit it by hand in any editor. The format is in `04-implementation-plan.md`, section 4.
 
 Next to it is `T1.runs.jsonl`. One line per run. It holds ids, never chat text. The one exception is a tweak run: its line also keeps the prompt you typed, so you can read every prompt version later. Do not edit it. `orch` uses it to find the sessions of a task.
 
@@ -170,7 +171,7 @@ Keys:
 | `↑ ↓` or `j k` | Move |
 | `w` | Watch: full-screen live output. `f` follow, `esc` back |
 | `x` | Stop a session. A popup asks first. The default is No |
-| `D` | Delete a task. A popup asks first. Its chats stay in Claude |
+| `D` | Delete a task for good: its sessions, file, runs and reports. A popup asks first. Its chats stay in Claude |
 | `n` | New task form |
 | `tab` | Tasks: move between the task list and its sessions |
 | `→` or `l` | Tasks, narrow window: open the sessions page |
@@ -291,7 +292,7 @@ Press `2`. The list is short on purpose: one row per project with the number of 
 | `enter` | Open the project page |
 | `n` | New project |
 | `e` | Edit the selected project |
-| `x` | Delete it. A popup asks first. The default is No. Your repo folders are not touched |
+| `x` | Delete it for good: it leaves `config.yaml`. A popup asks first. The default is No. Your repo folders are not touched |
 
 **The project page** has a summary on top (task counts, activity dates, defaults, and every repo with `bare` or `clone`, its folder and prefix; a folder that is gone shows `missing` in red). Below it are the tasks of this project. They work like the Tasks tab: `→` opens a task, `enter` attaches, `w` watches, `r` runs, `f` forks, `e` edits the task, `d` marks it done. Extra keys:
 

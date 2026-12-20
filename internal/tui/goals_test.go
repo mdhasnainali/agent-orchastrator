@@ -89,6 +89,19 @@ func TestGoalFormMakesGoal(t *testing.T) {
 	if screen := ansi.Strip(a.render()); !strings.Contains(screen, "T2 makes it with you") {
 		t.Errorf("the goal must point to its plan task:\n%s", screen)
 	}
+	if w := a.goalWork(a.goalRows()[0]); a.src[w].ID != tasks[1].ID {
+		t.Errorf("while the plan is open, keys act on the plan task, got %s", a.src[w].ID)
+	}
+	press(a, "n") // a second goal on the same folder is refused
+	a.pe.input("title").set("Again")
+	a.pe.g.Set("title", "Again")
+	a.pe.input("dir").set(dir)
+	a.pe.g.Set("dir", dir)
+	a.pe.cur = idSave
+	if a.projectEditKey(tea.KeyPressMsg{Code: tea.KeyEnter}); a.pe == nil || !strings.Contains(a.pe.err, "already uses this folder") {
+		t.Fatalf("a second goal on one folder must be refused, pe=%+v", a.pe)
+	}
+	press(a, "esc", "esc")
 	os.WriteFile(filepath.Join(dir, "PLAN.md"), []byte("- [ ] 01 Intro · pages 1-20\n"), 0o644) // you approved the plan
 	a.Update(a.load()())
 	if p, _ := store.Get(tasks[1].ID); p.Status != "done" {
@@ -240,5 +253,34 @@ func TestGoalFormInstructions(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(dir, "GOAL.md"))
 	if !strings.Contains(string(data), "Skip part one.\nTeach leader election.") {
 		t.Fatalf("GOAL.md:\n%s", data)
+	}
+}
+
+// The Goals tab acts on the newest session: Build lists sessions newest first.
+func TestGoalNowIsNewest(t *testing.T) {
+	a := &App{tasks: []Task{{Sessions: []Sess{{Run: 2}, {Run: 1}}}, {}}}
+	if a.goalNow(0) != 0 || a.goalNow(1) != -1 {
+		t.Errorf("goalNow = %d, %d; want 0 (run 2) and -1", a.goalNow(0), a.goalNow(1))
+	}
+}
+
+// D on a goal asks first, and says the plan task goes too and the folder stays.
+func TestGoalDeleteSaysWhatGoes(t *testing.T) {
+	a, store := goalApp(t)
+	dir := t.TempDir()
+	g := task.Task{Title: "Book", Kind: "goal", Dir: dir, Prompt: "p", Enabled: true}
+	store.Save(&g)
+	p := task.Task{Title: "Plan · Book", Kind: "plan", Goal: g.ID, Dir: dir, Prompt: "p", Enabled: true}
+	store.Save(&p)
+	a.Update(a.load()())
+	press(a, "5", "D")
+	screen := ansi.Strip(a.render())
+	for _, want := range []string{"for good", "plan task " + p.ID + " is deleted too", "your notes stay"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the popup has no %q:\n%s", want, screen)
+		}
+	}
+	if a.yes {
+		t.Error("the default answer must be No")
 	}
 }

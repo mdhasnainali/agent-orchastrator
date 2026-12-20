@@ -182,6 +182,19 @@ func (a *App) hold() func() {
 		t := vis[clamp(a.taskCur, len(vis))]
 		selT, selS = taskID(t), sessOf(t, a.sessCur)
 	}
+	homeSel := ""
+	if rows := a.visibleRows(); len(rows) > 0 {
+		r := rows[clamp(a.homeCur, len(rows))]
+		homeSel = taskID(r.Task) + "|" + sessOf(r.Task, r.Sess)
+	}
+	goalSel := ""
+	if rows := a.goalRows(); len(rows) > 0 {
+		goalSel = taskID(rows[clamp(a.goalCur, len(rows))])
+	}
+	notesT := ""
+	if a.nt != nil {
+		notesT = taskID(a.nt.task)
+	}
 	watchT, watchS, promptT := taskID(a.watchT), sessOf(a.watchT, a.watchS), taskID(a.promptT)
 	var tweakT string
 	var tweakS []string
@@ -200,8 +213,26 @@ func (a *App) hold() func() {
 				}
 			}
 		}
+		for n, r := range a.visibleRows() { // Home re-sorts on every reload: keep the same task and session
+			key := a.tasks[r.Task].ID + "|"
+			if r.Sess >= 0 && r.Sess < len(a.tasks[r.Task].Sessions) {
+				key += sessKey(a.tasks[r.Task].Sessions[r.Sess])
+			}
+			if key == homeSel {
+				a.homeCur = n
+				break
+			}
+		}
+		for n, i := range a.goalRows() {
+			if a.src[i].ID == goalSel {
+				a.goalCur = n
+			}
+		}
 		gone := false
 		switch {
+		case a.mode == mNotes && a.nt != nil:
+			a.nt.task = a.taskIndex(notesT)
+			gone = a.nt.task < 0 || a.nt.task >= len(a.src)
 		case a.mode == mWatch:
 			if a.watchT = a.taskIndex(watchT); a.watchT >= 0 {
 				a.watchS = sessIndex(a.tasks[a.watchT], watchS)
@@ -220,7 +251,7 @@ func (a *App) hold() func() {
 			gone = gone || a.tw.t < 0
 		}
 		if gone {
-			a.mode, a.tw, a.sessFoc, a.watchT, a.watchS, a.promptT = mMain, nil, false, 0, 0, 0
+			a.mode, a.tw, a.nt, a.sessFoc, a.watchT, a.watchS, a.promptT = mMain, nil, nil, false, 0, 0, 0
 			a.fail = "The task of that page is gone, so the page was closed."
 		}
 	}

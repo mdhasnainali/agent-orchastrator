@@ -14,13 +14,13 @@ From the terminal:
 
 ```sh
 orch goal new ~/goals/clean-code --pdf ~/Downloads/clean-code.pdf --every 1 --at 08:00
-orch task run T12      # the first session makes the plan
-orch task open T12     # answer it
+orch run T13      # the plan task (the goal is T12); it makes the plan with you
+orch open T13     # answer it until you approve the plan
 ```
 
 - `--every` is the number of days between sessions: `1` is daily, `7` is weekly on today's weekday. Other numbers use the cron day step `*/N`, which restarts on the 1st of each month. The "New part every" rule in `GOAL.md` still decides if a new part opens.
 - `--at` is the time, `hh:mm`. `--title`, `--model` and `--effort` are optional.
-- Running it again on the same folder keeps `book.pdf` and `GOAL.md`.
+- One folder has one goal. Running it on a folder that already has a goal stops with an error. Delete that goal first (`orch task rm T12`) to make it again; `book.pdf` and `GOAL.md` are kept.
 
 The task uses `permission: dontAsk` with only `Read`, `Write`, `Edit`, `Glob` and `Grep`, and `isolate: false`. So a scheduled session never stops for an approval, and it cannot run shell commands.
 
@@ -32,16 +32,18 @@ The Goals tab lists every goal with its progress bar, state (`no plan yet`, `rea
 |---|---|
 | `o` | Read the goal's files: plan, results, and per part the lesson, each quiz (date, try, score, PASS or FAIL), weak points and re-teach notes. `enter` opens a file, `↑↓` and `space` scroll, `esc` goes back |
 | `n` | New goal |
-| `enter` | Open the goal's task page: every session, its output, tweak and fork. `esc` comes back to Goals |
+| `enter` | Open the task page: every session, its output, tweak and fork. `esc` comes back to Goals |
 | `a` | Attach to the newest session, to answer it |
-| `r` | Start a session now |
+| `r` | Start a session now. If the plan task was deleted, it makes a new one first |
 | `p` | Pause or resume the scheduled sessions |
 | `g` | Edit `GOAL.md` in your editor |
 | `e` | Edit the task: model, effort, schedule |
 | `x` | Stop the newest session |
-| `D` | Delete the task. The goal folder stays |
+| `D` | Delete the goal for good, with its plan task, runs and sessions. The goal folder and your notes stay |
 
-The same from the terminal: `orch goal ls`, `orch goal pause T12`, `orch goal resume T12`, plus the usual `orch task run`, `orch task open` and `orch task stop`.
+While the plan is not done, `enter`, `a`, `r` and `x` act on the plan task, not on the goal.
+
+The same from the terminal: `orch goal ls`, `orch goal pause T12`, `orch goal resume T12`, `orch task rm T12`, plus the usual `orch run`, `orch open` and `orch stop`.
 
 ### Folder layout
 
@@ -64,6 +66,8 @@ The same from the terminal: `orch goal ls`, `orch goal pause T12`, `orch goal re
 The full rules are the task prompts, `goal.PlanPrompt` and `goal.Prompt` in `internal/goal/goal.go`. In short:
 
 1. **Plan.** Making a goal also makes a second task, `Plan · <book>` (kind `plan`, no schedule), shown on the Tasks tab. It reads the table of contents and your instructions, and proposes parts of 15 to 30 pages. You ask for changes until you reply `approve`; only then does it write `PLAN.md` and `progress.md`. As soon as `PLAN.md` exists, orch marks the plan task done. Its messages go to a thread in the goal's Discord channel. On the Goals tab, `r` starts the plan task while the plan is not done, and the goal's sessions after that. A goal session that finds no `PLAN.md` only says so and stops. Goals made before this change plan inside their first session.
+
+   One session at a time: a goal or plan task never starts a new session while one of its sessions works or waits for you. A plan session that shows you the plan and waits for `approve` counts too. `r` then says so; answer that session with `a`, or stop it with `x` and press `r` again. The scheduler skips such a run, and also a goal run while its plan task is not done. A skip is written to the runs file and sent as a notice; it never turns the schedule off. A plan task cannot run again after `PLAN.md` exists: send `replan` in a goal session instead.
 2. **Every later session.** Claude reads `progress.md`. After a pass, a new part opens only when the "New part every" days have gone by. After a fail, the session re-teaches the weak points and gives a new quiz.
 3. **Lesson.** Claude writes `lesson.md` with the page range and key questions, not a summary. You read the pages, then reply `ready`.
 4. **Quiz.** 20 questions in batches of 5. During the quiz there are no grades or hints. After the last answer, Claude grades all answers in one pass and shows the score, PASS or FAIL, and what you missed. It writes the quiz file, `LOG.md` and the status. That result is final. The next session only reads the status.

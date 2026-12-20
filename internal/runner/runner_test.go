@@ -242,3 +242,45 @@ esac
 		t.Fatalf("calls:\n%s", args)
 	}
 }
+
+// Delete stops and removes the sessions of a goal and of its plan task, then both files. The goal folder stays.
+func TestDeleteGoalTakesPlan(t *testing.T) {
+	dir, folder := t.TempDir(), t.TempDir()
+	fake := filepath.Join(dir, "claude")
+	os.WriteFile(fake, []byte(`#!/bin/sh
+case "$1" in
+  agents) echo '[{"id":"g","sessionId":"sid-g","state":"working"},{"id":"p","sessionId":"sid-p","state":"done"},{"id":"o","sessionId":"sid-o","state":"working"}]' ;;
+  stop|rm) echo "$1 $2" >> "$FAKE_DIR/calls" ;;
+  *) exit 1 ;;
+esac
+`), 0o755)
+	t.Setenv("FAKE_DIR", dir)
+	cfg := config.Config{TasksDir: filepath.Join(dir, "tasks")}
+	r := Runner{Cfg: cfg, Store: task.Store{Dir: cfg.TasksDir}, Claude: claudecli.Client{Path: fake}}
+	g := task.Task{Title: "Book", Kind: "goal", Dir: folder, Prompt: "p"}
+	r.Store.Save(&g)
+	p := task.Task{Title: "Plan · Book", Kind: "plan", Goal: g.ID, Dir: folder, Prompt: "p"}
+	r.Store.Save(&p)
+	other := task.Task{Title: "Other", Dir: folder, Prompt: "p"}
+	r.Store.Save(&other)
+	r.Store.AppendRun(g.ID, task.Run{Run: 1, SessionID: "sid-g"})
+	r.Store.AppendRun(p.ID, task.Run{Run: 1, SessionID: "sid-p"})
+	r.Store.AppendRun(other.ID, task.Run{Run: 1, SessionID: "sid-o"})
+
+	if why := r.Blocked(p, []claudecli.Session{{SessionID: "sid-p", State: "done"}}); !strings.Contains(why, "still open") {
+		t.Errorf("a plan waiting for approve must block a second plan session, got %q", why)
+	}
+	if kept, err := r.Delete(g); err != nil || kept != 0 {
+		t.Fatalf("Delete: kept=%d err=%v", kept, err)
+	}
+	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	if got := string(calls); got != "stop g\nrm g\nrm p\n" {
+		t.Errorf("claude calls = %q: stop the live goal session, rm both, never touch other tasks", got)
+	}
+	if tasks, _, _ := r.Store.List(); len(tasks) != 1 || tasks[0].ID != other.ID {
+		t.Errorf("left %+v, want only %s", tasks, other.ID)
+	}
+	if _, err := os.Stat(folder); err != nil {
+		t.Error("the goal folder must stay")
+	}
+}

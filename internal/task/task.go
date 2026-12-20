@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -21,7 +20,7 @@ type Task struct {
 	ID           string   `yaml:"id"`
 	Title        string   `yaml:"title"`
 	Kind         string   `yaml:"kind,omitempty"`
-	Deleted      string   `yaml:"deleted,omitempty"` // the date it was deleted; such a file is hidden and never runs
+	Deleted      string   `yaml:"deleted,omitempty"` // set by old versions (soft delete): such a file is hidden and never runs
 	Goal         string   `yaml:"goal,omitempty"`    // kind plan: the id of the goal it makes the plan for
 	Status       string   `yaml:"status,omitempty"`
 	Project      string   `yaml:"project,omitempty"` // empty: no project; the task then needs Dir
@@ -171,9 +170,12 @@ func (s Store) Get(id string) (Task, error) {
 	return Task{}, fmt.Errorf("no task %q in %s", id, s.Dir)
 }
 
-// NextID is T + highest number + 1. Broken files count too, so ids are never reused.
+// NextID is T + highest number + 1. Broken and deleted tasks count too, so ids are never reused.
 func (s Store) NextID() string {
 	max := 0
+	if data, err := os.ReadFile(s.lastIDPath()); err == nil {
+		max = num(strings.TrimSpace(string(data)))
+	}
 	entries, _ := os.ReadDir(s.Dir)
 	for _, e := range entries {
 		name := strings.ToUpper(e.Name())
@@ -190,6 +192,9 @@ func (s Store) NextID() string {
 	}
 	return "T" + strconv.Itoa(max+1)
 }
+
+// lastIDPath keeps the highest id ever deleted: Discord threads and reports are keyed by id.
+func (s Store) lastIDPath() string { return filepath.Join(s.Dir, ".last-id") }
 
 // Save writes the task. It assigns an id to a new task and renames the file if the title changed.
 func (s Store) Save(t *Task) error {
@@ -218,19 +223,18 @@ func (s Store) Save(t *Task) error {
 	return nil
 }
 
-// Delete marks the task file deleted (deleted: <date>): it is hidden and never runs, and the file stays.
-// Remove that line to get it back.
+// Delete removes the task file and its runs file for good. Its id is never given out again.
 func (s Store) Delete(t Task) error {
-	data, err := os.ReadFile(t.Path)
-	if err != nil {
+	if err := os.WriteFile(s.lastIDPath(), fmt.Appendf(nil, "T%d\n", num(s.NextID())-1), 0o644); err != nil {
 		return err
 	}
-	cur, err := Parse(data)
-	if err != nil {
+	if err := os.Remove(s.RunsPath(t.ID)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	cur.Path, cur.Deleted = t.Path, time.Now().Format("2006-01-02")
-	return s.Save(&cur)
+	if err := os.Remove(t.Path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 // RunsPath is the runs file of a task: T12.runs.jsonl.

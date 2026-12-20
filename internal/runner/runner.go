@@ -131,7 +131,14 @@ func (r Runner) Run(t task.Task, trigger string) (task.Run, error) {
 // RunFrom is Run, but with fork set to a session id it starts a fork of that session.
 // A task that does not repeat goes to Review: when the run ends, you check the result.
 func (r Runner) RunFrom(t task.Task, trigger, fork string) (task.Run, error) {
-	line, err := r.launch(t, trigger, fork)
+	sessions, err := r.Claude.Agents()
+	if err != nil {
+		return task.Run{}, err
+	}
+	if why := r.Blocked(t, sessions); why != "" {
+		return task.Run{}, errors.New(why)
+	}
+	line, err := r.launch(t, trigger, fork, sessions)
 	if err != nil || t.Schedule != "" {
 		return line, err
 	}
@@ -267,6 +274,90 @@ func (r Runner) FinishPlans(tasks []task.Task) {
 	}
 }
 
+// Blocked says why a goal or plan task must not start a new session now, or "". Two sessions of one goal
+// would write the same progress files.
+func (r Runner) Blocked(t task.Task, sessions []claudecli.Session) string {
+	if !t.Tutor() {
+		return ""
+	}
+	if t.Kind == "plan" && goal.Read(config.ExpandHome(t.Dir)).Planned {
+		return fmt.Sprintf("%s: the plan is already made. To change it, send \"replan\" in a goal session", t.ID)
+	}
+	if t.Kind == "goal" {
+		if p, ok := r.PlanOf(t); ok && p.Status != "done" {
+			return fmt.Sprintf("%s has no plan yet: finish its plan task %s first", t.ID, p.ID)
+		}
+	}
+	state := map[string]string{}
+	for _, s := range sessions {
+		state[s.SessionID] = s.State
+	}
+	runs, _ := r.Store.ReadRuns(t.ID)
+	for i := len(runs) - 1; i >= 0; i-- {
+		st := state[runs[i].SessionID]
+		// a plan that waits for your "approve" is done with its turn, but still the plan you are making
+		if st == "working" || st == "blocked" || t.Kind == "plan" && st == "done" {
+			return fmt.Sprintf("%s run %d is still open: answer it, or stop it first", t.ID, runs[i].Run)
+		}
+	}
+	return ""
+}
+
+// PlanOf is the plan task of goal t, if it has one.
+func (r Runner) PlanOf(t task.Task) (task.Task, bool) {
+	tasks, _, _ := r.Store.List()
+	for _, p := range tasks {
+		if p.Kind == "plan" && p.Goal == t.ID {
+			return p, true
+		}
+	}
+	return task.Task{}, false
+}
+
+// Delete removes task t for good: its sessions are stopped and leave Claude's list, then its runs, reports
+// and file go. A goal takes its plan task with it; the goal folder stays. kept counts the sessions Claude
+// would not remove (a worktree with unpushed work); their chats stay in Claude.
+func (r Runner) Delete(t task.Task) (kept int, err error) {
+	all := []task.Task{t}
+	if t.Kind == "goal" {
+		if p, ok := r.PlanOf(t); ok {
+			all = append(all, p)
+		}
+	}
+	sessions, err := r.Claude.Agents()
+	if err != nil {
+		return 0, err
+	}
+	for _, x := range all {
+		runs, _ := r.Store.ReadRuns(x.ID)
+		mine := map[string]bool{}
+		for _, run := range runs {
+			mine[run.SessionID] = run.SessionID != ""
+		}
+		for _, s := range sessions {
+			if !mine[s.SessionID] {
+				continue
+			}
+			if live(s) {
+				r.Claude.Stop(s.ID) // rm below says if this failed
+			}
+			if r.Claude.Rm(s.ID) != nil {
+				kept++
+			}
+		}
+		reportFile, headsUp := report.Paths(r.Cfg.TasksDir, x.ID)
+		for _, f := range []string{reportFile, headsUp} {
+			if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+				return kept, err
+			}
+		}
+		if err := r.Store.Delete(x); err != nil {
+			return kept, err
+		}
+	}
+	return kept, nil
+}
+
 // SetStatus writes the status of a task. It reads the file again, so changes made since are kept.
 func (r Runner) SetStatus(id, status string) error {
 	t, err := r.Store.Get(id)
@@ -277,12 +368,8 @@ func (r Runner) SetStatus(id, status string) error {
 	return r.Store.Save(&t)
 }
 
-func (r Runner) launch(t task.Task, trigger, fork string) (task.Run, error) {
+func (r Runner) launch(t task.Task, trigger, fork string, sessions []claudecli.Session) (task.Run, error) {
 	targets, err := r.folders(t)
-	if err != nil {
-		return task.Run{}, err
-	}
-	sessions, err := r.Claude.Agents()
 	if err != nil {
 		return task.Run{}, err
 	}

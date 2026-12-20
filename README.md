@@ -206,6 +206,7 @@ It prints the command that starts the service.
 | `orch` | Open the full-screen app |
 | `orch task new` / `orch task edit <id>` | Open the task form |
 | `orch task ls` | List tasks |
+| `orch task rm <id>` | Delete a task for good |
 | `orch run <id>` | Run a task now |
 | `orch sessions <id>` | List every session of a task |
 | `orch logs <id> [run]` | Print recent output of a session |
@@ -235,7 +236,7 @@ flowchart LR
     Orch -->|claude agents --json<br>claude logs| Claude
 ```
 
-- A task is one Markdown file in `~/.config/orch/tasks/`, next to `config.yaml`, so one folder holds projects, goals and tasks. The settings are at the top, the prompt is the body. You can edit it in any editor. Deleting marks the file `deleted: <date>` and hides it; the file stays.
+- A task is one Markdown file in `~/.config/orch/tasks/`, next to `config.yaml`, so one folder holds projects, goals and tasks. The settings are at the top, the prompt is the body. You can edit it in any editor. Deleting removes the file, its runs and its sessions for good (`D` in the app, `orch task rm` in the terminal).
 - Next to it, a `.runs.jsonl` file lists the session ids of each run. It holds ids, never chat text.
 - `orch` starts every run as `claude --bg`, and reads the state from `claude agents --json` every 2 seconds.
 - The daemon wakes every 30 seconds and starts due runs. Only one daemon runs at a time.

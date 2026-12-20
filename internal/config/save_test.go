@@ -52,8 +52,8 @@ func TestSaveEditDeleteProject(t *testing.T) {
 	if cfg, _ = Load(); len(cfg.Projects) != 1 {
 		t.Errorf("delete: %+v", cfg.Projects)
 	}
-	if data, _ := os.ReadFile(Path()); !strings.Contains(string(data), "deleted: true") {
-		t.Errorf("delete must mark the entry, not remove it:\n%s", data)
+	if data, _ := os.ReadFile(Path()); strings.Contains(string(data), "xyz") || !strings.Contains(string(data), "# my config") {
+		t.Errorf("delete must remove the entry and keep the rest:\n%s", data)
 	}
 	if DeleteProject("xyz") == nil {
 		t.Error("a deleted project cannot be deleted again")

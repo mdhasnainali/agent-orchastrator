@@ -30,6 +30,13 @@ func goalCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			tasks, _, err := r.Store.List()
+			if err != nil {
+				return err
+			}
+			if old, ok := goal.Of(tasks, dir); ok {
+				return fmt.Errorf("%s · %s already uses %s. Change its rules in GOAL.md, or delete it first: orch task rm %s", old.ID, old.Title, config.Tilde(dir), old.ID)
+			}
 			if title == "" {
 				title = filepath.Base(dir)
 			}
@@ -58,7 +65,7 @@ func goalCmd() *cobra.Command {
 			if err := r.Store.Save(&p); err != nil {
 				return err
 			}
-			fmt.Printf("Made the plan task %s. Start it, then answer it until you approve the plan: orch task run %s, then orch task open %s\n", p.ID, p.ID, p.ID)
+			fmt.Printf("Made the plan task %s. Start it, then answer it until you approve the plan: orch run %s, then orch open %s\n", p.ID, p.ID, p.ID)
 			return nil
 		}}
 	newCmd.Flags().StringVar(&pdf, "pdf", "", "the book PDF; it is copied into the folder as book.pdf")

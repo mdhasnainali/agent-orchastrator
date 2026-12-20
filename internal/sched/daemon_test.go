@@ -96,14 +96,28 @@ func TestLiveCapWaits(t *testing.T) {
 	}
 }
 
-func TestResumeSkippedWhileBaseWorking(t *testing.T) {
-	e := setup(t, `[{"id":"a","sessionId":"base","state":"working"}]`, 5)
-	tk := e.add(t, task.Task{Title: "Resumes", Schedule: "* * * * *", Start: "resume"})
-	e.d.R.Store.AppendRun(tk.ID, task.Run{At: time.Now().Add(-time.Hour).Format(time.RFC3339), Run: 1, Trigger: "manual", SessionID: "base", ShortID: "a"})
+// A base session that works or waits for you is a skip, never a failed start.
+func TestResumeSkippedWhileBaseLive(t *testing.T) {
+	for _, state := range []string{"working", "blocked"} {
+		e := setup(t, `[{"id":"a","sessionId":"base","state":"`+state+`"}]`, 5)
+		tk := e.add(t, task.Task{Title: "Resumes", Schedule: "* * * * *", Start: "resume"})
+		e.d.R.Store.AppendRun(tk.ID, task.Run{At: time.Now().Add(-time.Hour).Format(time.RFC3339), Run: 1, Trigger: "manual", SessionID: "base", ShortID: "a"})
+		e.d.Tick()
+		runs, _ := e.d.R.Store.ReadRuns(tk.ID)
+		if len(runs) != 2 || runs[1].Skipped != busySkip {
+			t.Fatalf("%s: runs = %+v", state, runs)
+		}
+	}
+}
+
+// A run needs one free slot per repo: too few is a wait, not a start.
+func TestLiveCapCountsRepos(t *testing.T) {
+	e := setup(t, `[{"id":"a","sessionId":"x","state":"working"}]`, 2)
+	busyOrch(t, e)
+	tk := e.add(t, task.Task{Title: "Two repos", Schedule: "* * * * *", Repos: []string{"a", "b"}})
 	e.d.Tick()
-	runs, _ := e.d.R.Store.ReadRuns(tk.ID)
-	if len(runs) != 2 || runs[1].Skipped != busySkip {
-		t.Fatalf("runs = %+v", runs)
+	if runs, _ := e.d.R.Store.ReadRuns(tk.ID); len(runs) != 0 {
+		t.Fatalf("a 2-repo run must wait with 1 of 2 slots free: %+v", runs)
 	}
 }
 
@@ -146,11 +160,13 @@ func TestLiveCapTellsAndSkips(t *testing.T) {
 }
 
 func TestCleanupRemovesOldFinishedScheduled(t *testing.T) {
-	e := setup(t, `[{"id":"old","sessionId":"s1","state":"done"},{"id":"new","sessionId":"s2","state":"done"}]`, 5)
+	e := setup(t, `[{"id":"old","sessionId":"s1","state":"done"},{"id":"new","sessionId":"s2","state":"done"},{"id":"used","sessionId":"s3","state":"done"}]`, 5)
 	tk := e.add(t, task.Task{Title: "Clean", Schedule: "0 0 1 1 *"})
 	week := time.Now().Add(-8 * 24 * time.Hour).Format(time.RFC3339)
 	e.d.R.Store.AppendRun(tk.ID, task.Run{At: week, Run: 1, Trigger: "schedule", SessionID: "s1", ShortID: "old"})
 	e.d.R.Store.AppendRun(tk.ID, task.Run{At: time.Now().Format(time.RFC3339), Run: 2, Trigger: "schedule", SessionID: "s2", ShortID: "new"})
+	e.d.R.Store.AppendRun(tk.ID, task.Run{At: week, Run: 3, Trigger: "schedule", SessionID: "s3", ShortID: "used"})
+	e.d.R.Store.AppendRun(tk.ID, task.Run{At: time.Now().Format(time.RFC3339), Run: 4, Trigger: "tweak", SessionID: "s3", ShortID: "used"}) // continued today
 	e.d.Tick()
 	data, _ := os.ReadFile(filepath.Join(e.dir, "removed"))
 	if strings.TrimSpace(string(data)) != "old" {
@@ -293,5 +309,37 @@ func TestFinishedSendsReport(t *testing.T) {
 	}
 	if finished(task.Task{Kind: "goal"}, "done", reply) != reply || finished(task.Task{}, "blocked", reply) != reply {
 		t.Error("goals and questions keep the whole reply")
+	}
+}
+
+// A goal never starts a second session: not while its plan is open, and not while its last session is live.
+// It is a skip, so the schedule stays on.
+func TestGoalWaitsForPlanAndOpenSession(t *testing.T) {
+	e := setup(t, `[{"id":"g1","sessionId":"sid-g1","state":"blocked"}]`, 3)
+	folder := t.TempDir()
+	g := e.add(t, task.Task{Title: "Book", Kind: "goal", Schedule: "* * * * *"})
+	g.Project, g.Dir = "", folder
+	e.d.R.Store.Save(&g)
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(g.Path, old, old)
+	plan := task.Task{Title: "Plan · Book", Kind: "plan", Goal: g.ID, Dir: folder, Prompt: "p", Enabled: true}
+	e.d.R.Store.Save(&plan)
+
+	e.d.Tick()
+	runs, _ := e.d.R.Store.ReadRuns(g.ID)
+	if len(runs) != 1 || !strings.Contains(runs[0].Skipped, "no plan yet") {
+		t.Fatalf("no plan: want one skip, got %+v", runs)
+	}
+
+	os.WriteFile(filepath.Join(folder, "PLAN.md"), []byte("- [ ] 01 Intro\n"), 0o644)
+	e.d.R.Store.AppendRun(g.ID, task.Run{At: time.Now().Add(-time.Hour).Format(time.RFC3339), Run: 1, Trigger: "manual", SessionID: "sid-g1"})
+	e.d.Now = func() time.Time { return time.Now().Add(time.Minute) } // the next tick of the schedule
+	e.d.Tick()
+	runs, _ = e.d.R.Store.ReadRuns(g.ID)
+	if last := runs[len(runs)-1]; !strings.Contains(last.Skipped, "still open") {
+		t.Fatalf("open session: want a skip, got %+v", last)
+	}
+	if cur, _ := e.d.R.Store.Get(g.ID); !cur.Enabled {
+		t.Error("a skip must not turn the schedule off")
 	}
 }

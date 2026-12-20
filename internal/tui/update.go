@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"orch/internal/config"
 	"orch/internal/task"
 	"orch/internal/tui/keys"
 	"orch/internal/tui/ui"
@@ -435,7 +436,7 @@ func (a *App) askStop(t, s int) tea.Cmd {
 	return nil
 }
 
-// askDelete asks before it deletes the file of task t.
+// askDelete asks before it deletes task t for good.
 func (a *App) askDelete(t int) tea.Cmd {
 	tk := a.tasks[t]
 	var src task.Task
@@ -443,11 +444,18 @@ func (a *App) askDelete(t int) tea.Cmd {
 	if real {
 		src = a.src[t]
 	}
-	lines := []string{a.p.Strong(fmt.Sprintf("Delete %s · %s?", tk.ID, tk.Title)),
-		a.p.Plain("The file is marked deleted and hidden; it stays on disk."),
-		a.p.Plain("Its chats stay in Claude. A goal's folder and notes stay.")}
+	lines := []string{a.p.Strong(fmt.Sprintf("Delete %s · %s for good?", tk.ID, tk.Title)),
+		a.p.Plain("Its file, runs and reports are removed."),
+		a.p.Plain("Its sessions are stopped and leave Claude's list."),
+		a.p.Plain("The chats stay in Claude. You cannot undo this.")}
+	if src.Kind == "goal" {
+		if p, ok := a.planOf(src); ok {
+			lines = append(lines, a.p.Plain("Its plan task "+p.ID+" is deleted too."))
+		}
+		lines = append(lines, a.p.Plain("The folder and your notes stay:"), a.p.Muted(config.Tilde(config.ExpandHome(src.Dir))))
+	}
 	if n := liveCount(tk); n > 0 {
-		lines = append(lines, a.p.Fg(a.p.T.Warn).Render(fmt.Sprintf("%d session(s) of it still run. They keep running.", n)))
+		lines = append(lines, a.p.Fg(a.p.T.Warn).Render(fmt.Sprintf("%d session(s) of it still run. They are stopped.", n)))
 	}
 	a.overlay, a.yes = oConfirm, false
 	a.ask = &confirm{"Delete task", lines, "Yes, delete it", func() tea.Cmd {
@@ -458,7 +466,13 @@ func (a *App) askDelete(t int) tea.Cmd {
 			return a.setToast("Demo: nothing is deleted.")
 		}
 		R := a.live.R
-		return a.act("", func() (string, error) { return "Deleted " + src.ID, R.Store.Delete(src) })
+		return a.act("", func() (string, error) {
+			kept, err := R.Delete(src)
+			if kept > 0 {
+				return fmt.Sprintf("Deleted %s. Claude kept %d session(s): their worktree has unpushed work.", src.ID, kept), err
+			}
+			return "Deleted " + src.ID, err
+		})
 	}}
 	return nil
 }

@@ -192,7 +192,7 @@ One table of key bindings (`key.Binding` from Bubbles) drives all four: the key 
 |---|---|
 | Mark done, change a setting | None. It can be undone. |
 | Stop a live session | A popup. Default is No. It says: "Its chat stays in Claude, and you can open it again later." |
-| Delete a task (`D`) | A popup. Default is No. It says: "The task file is deleted. Its chats stay in Claude." The runs file stays, so the id is never used again. |
+| Delete a task (`D`) | A popup. Default is No. It says the task, its runs and reports are removed for good, its sessions are stopped, and its chats stay in Claude. A goal names its plan task and its folder, which stays. `tasks/.last-id` keeps the id from being used again. |
 | A task with `bypassPermissions` | A popup that names the risk. |
 
 A destructive popup is never confirmed by `enter` alone on the dangerous choice.

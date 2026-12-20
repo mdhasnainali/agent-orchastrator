@@ -55,6 +55,16 @@ func Task(dir, title, schedule string) task.Task {
 		Catchup: "run_once", Enabled: true, Created: time.Now().Format("2006-01-02")}
 }
 
+// Of is the goal task that works in folder dir, if there is one. One folder has one goal.
+func Of(tasks []task.Task, dir string) (task.Task, bool) {
+	for _, t := range tasks {
+		if t.Kind == "goal" && filepath.Clean(config.ExpandHome(t.Dir)) == filepath.Clean(dir) {
+			return t, true
+		}
+	}
+	return task.Task{}, false
+}
+
 // PlanTask is the task that makes the plan of goal goalID with you. It runs when you start it.
 func PlanTask(dir, title, goalID string) task.Task {
 	return task.Task{Title: "Plan · " + title, Kind: "plan", Goal: goalID, Status: "todo", Dir: config.Tilde(dir),

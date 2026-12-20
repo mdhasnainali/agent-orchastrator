@@ -354,11 +354,11 @@ func (a *App) projectKey(m tea.KeyPressMsg) tea.Cmd {
 		return a.openProjectEditor(names[clamp(a.projCur, len(names))])
 	case a.is(m, "stop") && len(names) > 0:
 		name := names[clamp(a.projCur, len(names))]
-		lines := []string{a.p.Strong("Delete project " + name + "?")}
+		lines := []string{a.p.Strong("Delete project " + name + " for good?")}
 		if n := len(a.projectTasks(name)); n > 0 {
 			lines = append(lines, a.p.Fg(a.p.T.Warn).Render(fmt.Sprintf("%d task(s) use it. They cannot run until you pick another project.", n)))
 		}
-		lines = append(lines, a.p.Plain("It is marked deleted in config.yaml and hidden. Your repo folders stay."))
+		lines = append(lines, a.p.Plain("It is removed from config.yaml. You cannot undo this."), a.p.Plain("Your repo folders stay."))
 		a.overlay, a.yes = oDeleteProject, false
 		a.ask = &confirm{"Delete project", lines, "Yes, delete it", func() tea.Cmd { return a.deleteProject(name) }}
 	}

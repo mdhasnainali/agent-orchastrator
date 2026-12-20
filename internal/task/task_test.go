@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -69,25 +68,35 @@ func TestStoreIDsAndRuns(t *testing.T) {
 	}
 }
 
-// Delete marks the file; the task is hidden, the file stays, and its id is not used again.
-func TestDeleteMarks(t *testing.T) {
+// Delete removes the task file and its runs file, and its id is not used again.
+func TestDeleteRemoves(t *testing.T) {
 	s := Store{Dir: t.TempDir()}
-	tk := Task{Title: "Book", Prompt: "p"}
+	keep, tk := Task{Title: "Keep", Prompt: "p"}, Task{Title: "Book", Prompt: "p"}
+	s.Save(&keep)
 	s.Save(&tk)
+	s.AppendRun(tk.ID, Run{Run: 1, Trigger: "manual"})
 	if err := s.Delete(tk); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(tk.Path)
-	if err != nil || !strings.Contains(string(data), "deleted: ") {
-		t.Fatalf("the file must stay, marked: %q %v", data, err)
+	for _, p := range []string{tk.Path, s.RunsPath(tk.ID)} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s must be gone, stat err = %v", p, err)
+		}
 	}
+	if tasks, _, _ := s.List(); len(tasks) != 1 || tasks[0].ID != keep.ID {
+		t.Errorf("only the other task must stay: %+v", tasks)
+	}
+	if got := s.NextID(); got != "T3" {
+		t.Errorf("NextID = %s, want T3: the id of a deleted task must not be used again", got)
+	}
+}
+
+// A file an old version marked deleted stays hidden.
+func TestOldSoftDeleteHidden(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	tk := Task{Title: "Old", Prompt: "p", Deleted: "2026-01-01"}
+	s.Save(&tk)
 	if tasks, _, _ := s.List(); len(tasks) != 0 {
-		t.Errorf("a deleted task must be hidden: %+v", tasks)
-	}
-	if _, err := s.Get(tk.ID); err == nil {
-		t.Error("Get must not find a deleted task")
-	}
-	if s.NextID() == tk.ID {
-		t.Error("the id of a deleted task must not be used again")
+		t.Errorf("a soft-deleted file must stay hidden: %+v", tasks)
 	}
 }

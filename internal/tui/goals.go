@@ -30,10 +30,20 @@ func (a *App) goalRows() []int {
 
 // goalNow is the newest session of goal task i: its index, or -1.
 func (a *App) goalNow(i int) int {
-	s := len(a.tasks[i].Sessions) - 1
-	for ; s >= 0 && a.tasks[i].Sessions[s].Session == ""; s-- {
+	if len(a.tasks[i].Sessions) == 0 {
+		return -1
 	}
-	return s
+	return 0 // Build lists sessions newest first
+}
+
+// goalWork is the task the keys of goal i act on: its plan task while the plan is not done, else the goal.
+func (a *App) goalWork(i int) int {
+	if p, ok := a.planOf(a.src[i]); ok && p.Status != "done" {
+		if j := a.taskIndex(p.ID); j >= 0 && j < len(a.src) {
+			return j
+		}
+	}
+	return i
 }
 
 func (a *App) goalsView(h int) string {
@@ -85,6 +95,7 @@ func (a *App) goalTable(rows []int, w int) []string {
 			return a.when(a.tasks[i].NextAt), a.p.T.Info
 		}},
 		"now": {"Now", 14, func(i int, _ goal.State) (string, color.Color) {
+			i = a.goalWork(i)
 			if s := a.goalNow(i); s >= 0 {
 				switch st := a.tasks[i].Sessions[s].State; st {
 				case ui.Needs, ui.Working, ui.Ready:
@@ -231,26 +242,34 @@ func (a *App) goalKey(m tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	i := rows[clamp(a.goalCur, len(rows))]
-	t, s, R := a.src[i], a.goalNow(i), a.live.R
+	w := a.goalWork(i) // attach, stop, run and enter use the open plan first
+	t, s, R := a.src[i], a.goalNow(w), a.live.R
 	switch {
 	case is("up"):
 		a.goalCur = clamp(a.goalCur-1, len(rows))
 	case is("down"):
 		a.goalCur = clamp(a.goalCur+1, len(rows))
 	case is("enter"):
-		a.openTaskPage(i, max(s, 0))
+		a.openTaskPage(w, max(s, 0))
 	case is("notes"):
 		return a.openNotes(i)
 	case is("attach"):
 		if s < 0 {
 			return a.setToast("No session yet. Press r to start one.")
 		}
-		return a.attach(i, s)
+		return a.attach(w, s)
 	case is("run"):
-		if p, ok := a.planOf(t); ok && p.Status != "done" { // lessons wait for the plan
-			t = p
+		if _, ok := a.planOf(t); !ok && !a.snap.Goals[t.ID].Planned { // its plan task was deleted: make a new one
+			return tea.Batch(a.setToast("Making a plan task…"), func() tea.Msg {
+				p := goal.PlanTask(config.ExpandHome(t.Dir), t.Title, t.ID)
+				p.Model, p.Effort = t.Model, t.Effort
+				if err := R.Store.Save(&p); err != nil {
+					return actionMsg{err: err}
+				}
+				return a.runGoal(p, "Made the plan task "+p.ID+". ")()
+			})
 		}
-		return tea.Batch(a.setToast("Starting "+t.ID+"…"), a.runGoal(t, ""))
+		return tea.Batch(a.setToast("Starting "+a.src[w].ID+"…"), a.runGoal(a.src[w], ""))
 	case is("pause"):
 		return a.act("", func() (string, error) {
 			cur, err := R.Store.Get(t.ID)
@@ -266,7 +285,7 @@ func (a *App) goalKey(m tea.KeyPressMsg) tea.Cmd {
 	case is("edit"):
 		return a.openTaskForm(t, true)
 	case is("stop") && s >= 0:
-		return a.askStop(i, s)
+		return a.askStop(w, s)
 	case is("delete"):
 		return a.askDelete(i)
 	}
@@ -297,6 +316,10 @@ func (a *App) goalSave() tea.Cmd {
 		return nil
 	}
 	g, R := pe.g.Build(), a.live.R
+	if old, ok := goal.Of(a.src, g.Dir); ok {
+		pe.err, pe.cur = fmt.Sprintf("%s · %s already uses this folder. Open it on the Goals tab, or pick another folder.", old.ID, old.Title), "dir"
+		return nil
+	}
 	schedule, err := goal.Schedule(g.Every, g.At, a.clock())
 	if err != nil {
 		pe.err = err.Error()

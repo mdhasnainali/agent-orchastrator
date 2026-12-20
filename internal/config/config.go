@@ -27,7 +27,7 @@ type Project struct {
 	Permission string          `yaml:"permission,omitempty"`
 	// DiscordChannel gets this project's task threads; empty uses discord.default_channel.
 	DiscordChannel string `yaml:"discord_channel,omitempty"`
-	// Deleted hides the project everywhere. orch sets it instead of removing the entry.
+	// Deleted hides the project everywhere. Old versions set it instead of removing the entry.
 	Deleted bool `yaml:"deleted,omitempty"`
 }
 
