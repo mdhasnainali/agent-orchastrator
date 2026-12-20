@@ -39,6 +39,7 @@ type logMsg struct {
 	lines []string
 }
 type actionMsg struct {
+	trust *task.Task // the run failed because Claude does not trust the folder: offer to fix it, then run this
 	toast string
 	err   error
 	form  *formUI // set when a save failed: the form to open again

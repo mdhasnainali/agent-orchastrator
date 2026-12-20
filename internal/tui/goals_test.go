@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"orch/internal/claudecli"
 	"orch/internal/config"
 	"orch/internal/runner"
 	"orch/internal/task"
@@ -146,5 +147,23 @@ func TestGoalNotesReader(t *testing.T) {
 	press(a, "esc", "esc")
 	if a.mode != mMain || a.tab != tabGoals {
 		t.Errorf("esc twice must go back to Goals: mode=%v", a.mode)
+	}
+}
+
+// When Claude does not trust the goal folder, r asks to open claude there instead of only showing the error.
+func TestGoalRunAsksForTrust(t *testing.T) {
+	a, store := goalApp(t)
+	fake := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(fake, []byte("#!/bin/sh\necho 'Workspace not trusted. Run claude once.' >&2\nexit 1\n"), 0o755)
+	a.live.R.Claude = claudecli.Client{Path: fake}
+	tk := task.Task{Title: "Book", Kind: "goal", Dir: t.TempDir(), Prompt: "p", Schedule: "0 8 * * *", Enabled: true}
+	store.Save(&tk)
+	a.Update(a.load()())
+	press(a, "5")
+	cmd := a.goalKey(keyOf("r"))
+	msg := cmd().(tea.BatchMsg)
+	a.Update(msg[len(msg)-1]())
+	if a.overlay != oConfirm || a.ask == nil || a.ask.title != "Trust this folder" {
+		t.Fatalf("want the trust question, overlay=%v fail=%q", a.overlay, a.fail)
 	}
 }

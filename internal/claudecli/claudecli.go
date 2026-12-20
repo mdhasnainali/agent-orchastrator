@@ -138,6 +138,9 @@ func (c Client) Agents() ([]Session, error) {
 	return ParseAgents(out)
 }
 
+// NotTrusted reports whether err says that Claude Code does not trust the folder yet.
+func NotTrusted(err error) bool { return err != nil && strings.Contains(err.Error(), "not trusted") }
+
 // StartBackground runs `claude --bg ...` in dir.
 func (c Client) StartBackground(dir string, s Spec) error {
 	args, err := BuildArgs(s)
@@ -146,7 +149,7 @@ func (c Client) StartBackground(dir string, s Spec) error {
 	}
 	_, err = c.output(dir, args...)
 	if err != nil {
-		if strings.Contains(err.Error(), "not trusted") {
+		if NotTrusted(err) {
 			err = fmt.Errorf("%w\nFix: open `claude` once in %s and accept the trust question", err, dir)
 		}
 		return err

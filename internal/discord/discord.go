@@ -5,6 +5,8 @@ package discord
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -56,6 +58,7 @@ type thread struct {
 type state struct {
 	Threads map[string]thread `json:"threads"` // task id -> its thread
 	Cursors map[string]string `json:"cursors"` // channel or thread id -> the newest message id already read
+	Last    map[string]string `json:"last"`    // task id -> hash of the last message sent to its thread
 }
 
 // Message is one Discord message, as far as orch needs it.
@@ -128,6 +131,7 @@ func (b *Bot) Deliver(channel string, t task.Task, text string) error {
 		msg, err := b.Send(id, text)
 		if err == nil {
 			b.startCursor(id, msg) // a reply that comes before the first poll is still read
+			b.remember(t.ID, text)
 		}
 		if !errors.Is(err, ErrNotFound) {
 			return err
@@ -235,6 +239,28 @@ func (b *Bot) startCursor(channel, msg string) {
 	}
 }
 
+// Sent reports whether text was the last message sent to the thread of task id.
+func (b *Bot) Sent(id, text string) bool {
+	if b == nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.load().Last[id] == hash(text)
+}
+
+func (b *Bot) remember(id, text string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	st := b.load()
+	st.Last[id] = hash(text)
+	if err := b.save(st); err != nil {
+		b.Log("discord: %v", err)
+	}
+}
+
+func hash(text string) string { sum := sha256.Sum256([]byte(text)); return hex.EncodeToString(sum[:8]) }
+
 func (b *Bot) load() state {
 	st := state{}
 	if data, err := os.ReadFile(b.State); err == nil {
@@ -245,6 +271,9 @@ func (b *Bot) load() state {
 	}
 	if st.Cursors == nil {
 		st.Cursors = map[string]string{}
+	}
+	if st.Last == nil {
+		st.Last = map[string]string{}
 	}
 	return st
 }

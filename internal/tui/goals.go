@@ -9,9 +9,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"orch/internal/claudecli"
 	"orch/internal/config"
 	"orch/internal/form"
 	"orch/internal/goal"
+	"orch/internal/task"
 	"orch/internal/tui/ui"
 )
 
@@ -242,10 +244,7 @@ func (a *App) goalKey(m tea.KeyPressMsg) tea.Cmd {
 		}
 		return a.attach(i, s)
 	case is("run"):
-		return a.act("Starting "+t.ID+"…", func() (string, error) {
-			run, err := R.Run(t, "manual")
-			return fmt.Sprintf("Started %s run %d. Press a to answer it.", t.ID, run.Run), err
-		})
+		return tea.Batch(a.setToast("Starting "+t.ID+"…"), a.runGoal(t, ""))
 	case is("pause"):
 		return a.act("", func() (string, error) {
 			cur, err := R.Store.Get(t.ID)
@@ -305,19 +304,50 @@ func (a *App) goalSave() tea.Cmd {
 	}
 	a.mode, a.pe = mMain, nil
 	a.goTab(tabGoals)
-	return a.act("Making "+g.Title+"…", func() (string, error) {
+	made := func() tea.Msg {
 		if err := goal.New(g.Dir, g.PDF, g.Title, g.Every); err != nil {
-			return "", err
+			return actionMsg{err: err}
 		}
 		if err := R.Store.Save(&t); err != nil {
-			return "", err
+			return actionMsg{err: err}
 		}
 		if !g.PlanNow {
-			return fmt.Sprintf("Made %s · %s. Sessions run %s.", t.ID, t.Title, goal.Describe(schedule)), nil
+			return actionMsg{toast: fmt.Sprintf("Made %s · %s. Sessions run %s.", t.ID, t.Title, goal.Describe(schedule))}
 		}
-		if _, err := R.Run(t, "manual"); err != nil {
-			return "", fmt.Errorf("made %s, but the plan session did not start: %w", t.ID, err)
+		return a.runGoal(t, "Made "+t.ID+". ")()
+	}
+	return tea.Batch(a.setToast("Making "+g.Title+"…"), made)
+}
+
+// runGoal starts a session of goal t. When Claude does not trust the folder yet, it asks to fix that first.
+func (a *App) runGoal(t task.Task, prefix string) tea.Cmd {
+	R := a.live.R
+	return func() tea.Msg {
+		run, err := R.Run(t, "manual")
+		if claudecli.NotTrusted(err) {
+			return actionMsg{trust: &t}
 		}
-		return fmt.Sprintf("Made %s · %s. The plan session started: press a to answer it.", t.ID, t.Title), nil
-	})
+		if err != nil {
+			return actionMsg{err: fmt.Errorf("%s%s did not start: %w", prefix, t.ID, err)}
+		}
+		return actionMsg{toast: fmt.Sprintf("%sStarted %s run %d. Press a to answer it.", prefix, t.ID, run.Run)}
+	}
+}
+
+// askTrust offers to open claude in the folder of t, so you can answer its trust question once. Then t runs.
+func (a *App) askTrust(t task.Task) tea.Cmd {
+	dir := config.ExpandHome(t.Dir)
+	a.overlay, a.yes = oConfirm, true
+	a.ask = &confirm{"Trust this folder", []string{
+		a.p.Strong("Claude has not trusted this folder yet:"),
+		a.p.Plain(config.Tilde(dir)),
+		"",
+		a.p.Plain("Claude opens there now. Accept its trust question,"),
+		a.p.Plain("then type /exit. The session starts after that."),
+	}, "Open claude", func() tea.Cmd {
+		cmd := a.live.R.Claude.Interactive()
+		cmd.Dir = dir
+		return tea.ExecProcess(cmd, func(error) tea.Msg { return a.runGoal(t, "")() })
+	}}
+	return nil
 }

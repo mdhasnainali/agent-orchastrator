@@ -256,6 +256,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.form.err = strings.SplitN(m.err.Error(), "\n", 2)[0]
 			return a, nil
 		}
+		if m.trust != nil {
+			return a, a.askTrust(*m.trust)
+		}
 		if m.err != nil {
 			a.fail = m.err.Error()
 		} else if m.toast != "" {

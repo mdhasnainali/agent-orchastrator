@@ -219,3 +219,51 @@ func TestContinuedSessionUsesNewestRun(t *testing.T) {
 		t.Fatalf("notices = %v", e.notices)
 	}
 }
+
+// A session that already needs you when the daemon starts is sent once; a restart does not send it again.
+func TestWaitingSessionSentOnStart(t *testing.T) {
+	var mu sync.Mutex
+	var sent []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/threads") {
+			w.Write([]byte(`{"id":"th1"}`))
+			return
+		}
+		var body struct{ Content string }
+		json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		sent = append(sent, body.Content)
+		mu.Unlock()
+		w.Write([]byte(`{"id":"m"}`))
+	}))
+	defer server.Close()
+	e := setup(t, `[]`, 5)
+	e.d.R.Cfg.Discord.DefaultChannel = "chan"
+	tk := e.add(t, task.Task{Title: "Quiz", Schedule: "* * * * *"})
+	e.d.Tick() // starts the run, with no bot
+	agents := filepath.Join(e.dir, "agents.json")
+	data, _ := os.ReadFile(agents)
+	os.WriteFile(agents, []byte(strings.ReplaceAll(string(data), `"working"`, `"blocked"`)), 0o644)
+	count := func() int { mu.Lock(); defer mu.Unlock(); return len(sent) }
+	state := filepath.Join(e.dir, "discord.json")
+	for start := 0; start < 2; start++ { // two daemon starts
+		ctx, cancel := context.WithCancel(context.Background())
+		bot := &discord.Bot{Token: "x", API: server.URL, State: state, HTTP: server.Client(), Log: func(string, ...any) {}}
+		bot.Start(ctx)
+		d := New(e.d.R)
+		d.Log, d.Notify, d.Discord = e.d.Log, e.d.Notify, bot
+		d.Reply = func(string) string { return "Q1: why?" }
+		d.Tick()
+		for wait := 0; wait < 100 && count() < 1; wait++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := "[" + tk.ID + " run 1] Quiz run 1 needs you\n\nQ1: why?"
+	if len(sent) != 1 || sent[0] != want {
+		t.Fatalf("sent %q, want once %q", sent, want)
+	}
+}

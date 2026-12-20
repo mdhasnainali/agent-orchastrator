@@ -188,11 +188,23 @@ func (d *Daemon) post(t task.Task, run int, text string) {
 	if d.Discord == nil {
 		return
 	}
-	tag := "[" + t.ID + "]"
+	d.Discord.Post(d.R.Cfg.Channel(t.Project), t, tagged(t, run, text))
+}
+
+func tagged(t task.Task, run int, text string) string {
 	if run > 0 {
-		tag = fmt.Sprintf("[%s run %d]", t.ID, run)
+		return fmt.Sprintf("[%s run %d] %s", t.ID, run, text)
 	}
-	d.Discord.Post(d.R.Cfg.Channel(t.Project), t, tag+" "+text)
+	return "[" + t.ID + "] " + text
+}
+
+// waitingText is the message for a session that needs you: what changed, then Claude's last reply.
+func (d *Daemon) waitingText(t task.Task, r task.Run) string {
+	text := goal.Body(t, r, "needs you")
+	if reply := d.lastReply(r.SessionID); reply != "" {
+		text += "\n\n" + reply
+	}
+	return text
 }
 
 func (d *Daemon) lastReply(sessionID string) string {
@@ -225,6 +237,13 @@ func (d *Daemon) notifyChanges(tasks []task.Task, state map[string]string) {
 			}
 			now, old := state[r.SessionID], d.prev[r.SessionID]
 			d.prev[r.SessionID] = now
+			if !d.seen && now == "blocked" { // waiting since before the daemon started: send it once
+				text := d.waitingText(t, r)
+				if !d.Discord.Sent(t.ID, tagged(t, r.Run, text)) {
+					d.post(t, r.Run, text)
+				}
+				continue
+			}
 			if !d.seen || now == "" || now == old {
 				continue
 			}
